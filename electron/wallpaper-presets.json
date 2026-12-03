@@ -1,0 +1,52 @@
+{
+  "board": {
+    "left": 0.145,
+    "top": 0.155,
+    "width": 0.688,
+    "height": 0.755
+  },
+  "presets": {
+    "celadonDaylight": {
+      "label": "日影青瓷",
+      "file": "日记日-日影青瓷.jpg",
+      "theme": "light",
+      "fit": "stretch"
+    },
+    "sagiriDay": {
+      "label": "纱雾日光",
+      "file": "纸笺画板-纱雾日光.jpg",
+      "theme": "light",
+      "fit": "stretch"
+    },
+    "sagiriDusk": {
+      "label": "纱雾暮色",
+      "file": "纸笺画板-纱雾暮色.jpg",
+      "theme": "dark",
+      "fit": "stretch"
+    },
+    "rainyBoard": {
+      "label": "雨夜取景框",
+      "file": "纸笺画板-雨夜取景框.jpg",
+      "theme": "dark",
+      "fit": "stretch"
+    },
+    "miku": {
+      "label": "初音暗调",
+      "file": "初音画板配套壁纸.jpg",
+      "theme": null,
+      "fit": "fill"
+    },
+    "sagiri": {
+      "label": "纱雾数位屏",
+      "file": "纱雾数位屏配套壁纸.jpg",
+      "theme": "dark",
+      "fit": "fill"
+    },
+    "rainy": {
+      "label": "雨夜高架桥",
+      "file": "雨夜高架桥配套壁纸.jpg",
+      "theme": "dark",
+      "fit": "fill"
+    }
+  }
+}

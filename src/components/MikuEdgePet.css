@@ -1,0 +1,391 @@
+.miku-overlay {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  --miku-size: clamp(96px, 12vw, 136px);
+}
+
+.miku-edge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--miku-size);
+  height: var(--miku-size);
+  user-select: none;
+}
+
+.miku-edge-figure,
+.miku-edge-sprite {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.miku-edge-figure {
+  transform: translateX(var(--wall-touch, 0px));
+}
+
+.miku-edge[data-wall="true"][data-edge="right"] {
+  --wall-touch: 6px;
+}
+
+.miku-edge[data-wall="true"][data-edge="left"] {
+  --wall-touch: -6px;
+}
+
+.miku-edge-sprite {
+  contain: paint;
+  overflow: hidden;
+  transform: rotate(var(--pet-angle, 0deg)) translateY(var(--boot-inset, 0px)) scaleX(var(--pet-facing, 1));
+}
+
+.miku-edge-texture {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 400%;
+  height: 200%;
+  max-width: none;
+  pointer-events: none;
+}
+
+.miku-edge[data-locomotion="true"] {
+  --pet-angle: var(--rail-angle, 0deg);
+  --boot-inset: 5px;
+}
+
+.miku-edge[data-motion]:not([data-motion="none"]) {
+  will-change: transform;
+}
+
+.miku-edge[data-mirror="true"] {
+  --pet-facing: -1;
+}
+
+.miku-edge-rope {
+  position: absolute;
+  left: calc(50% - 1.5px);
+  top: -32px;
+  width: 3px;
+  height: 35px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(145deg, #543b23 0 1px, #eedaa3 1px 4px, #96703f 4px 5px);
+  box-shadow: 0 0 0 1px rgb(35 25 18 / .34);
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+
+.miku-edge[data-rope="true"] .miku-edge-rope {
+  opacity: 1;
+}
+
+.miku-edge:has([data-clip="roofCatch"]:is([data-frame="3"], [data-frame="4"], [data-frame="5"], [data-frame="6"], [data-frame="7"])) .miku-edge-rope {
+  opacity: 1;
+}
+
+.miku-edge[data-roof-sway="true"] .miku-edge-figure {
+  transform-origin: 50% 1%;
+  animation: miku-rope-sway 3500ms ease-in-out both;
+}
+
+@keyframes miku-rope-sway {
+  0%, 100% { transform: rotate(0); }
+  23% { transform: rotate(-5deg); }
+  51% { transform: rotate(4deg); }
+  77% { transform: rotate(-1.6deg); }
+}
+
+.miku-edge[data-pose="roofCatch"] [data-frame="0"] {
+  animation: miku-roll-first 85ms ease-out both;
+}
+
+.miku-edge[data-pose="roofCatch"] [data-frame="1"] {
+  animation: miku-roll-second 108ms ease-out both;
+}
+
+@keyframes miku-roll-first {
+  to { transform: rotate(39deg); }
+}
+
+@keyframes miku-roll-second {
+  from { transform: rotate(-32deg); }
+  to { transform: rotate(0); }
+}
+
+.miku-edge[data-pose="ropePoke"][data-roof-sway="false"] .miku-edge-sprite {
+  transform-origin: 50% 1%;
+  animation: miku-rope-poke 980ms ease-in-out both;
+}
+
+@keyframes miku-rope-poke {
+  0%, 100% { rotate: 0deg; }
+  35% { rotate: -2.5deg; }
+  72% { rotate: 1.2deg; }
+}
+
+.miku-edge-ledge {
+  position: absolute;
+  left: 24%;
+  right: 20%;
+  bottom: 3%;
+  height: 2px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, transparent, #37b8a8 50%, transparent);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.miku-edge[data-edge="bottom"][data-motion="none"][data-visibility="ready"]:not([data-pose="happy"]) .miku-edge-ledge {
+  opacity: .76;
+}
+
+.miku-edge[data-visibility="peek"] .miku-edge-figure {
+  transform: translate(calc(var(--miku-size) * .47), calc(var(--miku-size) * .27));
+}
+
+.miku-edge[data-visibility="entering"] .miku-edge-figure {
+  animation: miku-entrance 615ms cubic-bezier(.30, .12, .24, 1) both;
+}
+
+@keyframes miku-entrance {
+  from { transform: translate(calc(var(--miku-size) * .47), calc(var(--miku-size) * .27)); }
+  to { transform: translate(0, 0); }
+}
+
+.miku-edge[data-side="left"] {
+  --exit-distance: -132%;
+}
+
+.miku-edge[data-visibility="leaving"] .miku-edge-figure {
+  animation: miku-entrance-exit 850ms cubic-bezier(.30, .12, .80, 1) both;
+}
+
+@keyframes miku-entrance-exit {
+  from { transform: translateX(0); }
+  to { transform: translateX(var(--exit-distance, 132%)); }
+}
+
+.miku-edge-hit {
+  position: absolute;
+  inset: 9% 13% 4%;
+  padding: 0;
+  border: 0;
+  border-radius: 38%;
+  background: transparent;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+}
+
+.miku-edge[data-dragging="true"] .miku-edge-hit {
+  cursor: grabbing;
+}
+
+.miku-edge-hit:focus-visible,
+.miku-edge-tuck:focus-visible,
+.miku-edge-chat:focus-visible,
+.miku-edge-show:focus-visible,
+.miku-reopen:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.miku-edge-tuck,
+.miku-edge-chat,
+.miku-edge-show,
+.miku-reopen {
+  display: grid;
+  place-items: center;
+  color: var(--ink-primary);
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: var(--glass-highlight), 0 2px 8px rgb(0 0 0 / .18);
+}
+
+.miku-edge-tuck,
+.miku-edge-chat,
+.miku-edge-show {
+  position: absolute;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  background: var(--paper-modal);
+  border: 1px solid var(--paper-border);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+
+.miku-edge-tuck {
+  top: 0;
+}
+
+.miku-edge-chat {
+  top: 28px;
+}
+
+.miku-edge-show {
+  top: 56px;
+}
+
+.miku-edge[data-edge="left"] .miku-edge-tuck,
+.miku-edge[data-edge="left"] .miku-edge-chat,
+.miku-edge[data-edge="left"] .miku-edge-show {
+  left: auto;
+  right: 0;
+}
+
+.miku-edge:hover .miku-edge-tuck,
+.miku-edge:hover .miku-edge-chat,
+.miku-edge:hover .miku-edge-show,
+.miku-edge:focus-within .miku-edge-tuck,
+.miku-edge:focus-within .miku-edge-chat,
+.miku-edge:focus-within .miku-edge-show {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.miku-edge[data-dragging="true"] .miku-edge-tuck,
+.miku-edge[data-dragging="true"] .miku-edge-chat,
+.miku-edge[data-dragging="true"] .miku-edge-show,
+.miku-edge[data-falling="true"] .miku-edge-tuck,
+.miku-edge[data-falling="true"] .miku-edge-chat,
+.miku-edge[data-falling="true"] .miku-edge-show,
+.miku-edge:not([data-visibility="ready"]) .miku-edge-tuck,
+.miku-edge:not([data-visibility="ready"]) .miku-edge-chat,
+.miku-edge:not([data-visibility="ready"]) .miku-edge-show {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.miku-edge[data-falling="true"] .miku-edge-hit {
+  pointer-events: none;
+}
+
+.miku-show-options {
+  position: absolute;
+  z-index: 3;
+  bottom: 5%;
+  right: calc(100% + 4px);
+  width: 105px;
+  padding: 4px;
+  border-radius: 10px;
+  pointer-events: auto;
+}
+
+.miku-edge[data-open-side="right"] .miku-show-options {
+  left: calc(100% + 4px);
+  right: auto;
+}
+
+.miku-edge[data-edge="top"] .miku-show-options {
+  top: 0;
+  bottom: auto;
+}
+
+.miku-show-options button {
+  display: block;
+  width: 100%;
+  min-height: 29px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.miku-show-options button:hover,
+.miku-show-options button:focus-visible {
+  background: var(--accent-soft);
+  outline: 1px solid var(--accent);
+}
+
+.miku-reopen {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+
+.miku-edge-count {
+  position: absolute;
+  top: 8%;
+  right: 4%;
+  padding: 1px 4px;
+  min-width: 18px;
+  border: 1px solid #fff;
+  border-radius: 999px;
+  background: #116964;
+  color: #fff;
+  text-align: center;
+  font: 700 10px/14px var(--font-sans);
+  box-shadow: 0 1px 3px rgb(15 31 30 / .24);
+}
+
+.miku-edge-notes {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.miku-edge-notes span {
+  position: absolute;
+  bottom: 84%;
+  left: 12%;
+  color: #068578;
+  font-size: 19px;
+  font-weight: 900;
+  text-shadow: 0 1px 0 #fff;
+  animation: miku-note 650ms ease-out both;
+}
+
+.miku-edge-notes span:nth-child(2) {
+  left: 69%;
+  color: #bb720c;
+  animation-delay: 30ms;
+}
+
+.miku-edge-notes span:nth-child(3) {
+  left: 86%;
+  bottom: 67%;
+  color: #ac376d;
+  animation-delay: 65ms;
+}
+
+.miku-chat,
+.miku-cheer-bubble {
+  position: absolute;
+  right: 14px;
+  bottom: calc(var(--miku-size) + 13px);
+}
+
+.miku-chat {
+  pointer-events: auto;
+  width: min(308px, calc(100% - 28px));
+  max-height: calc(100% - var(--miku-size) - 30px);
+}
+
+.miku-cheer-bubble {
+  bottom: calc(var(--miku-size) + 29px);
+  max-width: min(232px, calc(100% - 28px));
+}
+
+@keyframes miku-note {
+  0% { opacity: 0; transform: translateY(7px) scale(.7); }
+  26% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-25px) scale(1.1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .miku-overlay *,
+  .miku-overlay *::before,
+  .miku-overlay *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

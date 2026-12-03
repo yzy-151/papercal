@@ -1,0 +1,17 @@
+/node_modules/
+/dist/
+/release/
+/.pnpm-store/
+/.vite/
+/coverage/
+
+.env
+.env.*
+!.env.example
+*.local
+*.log
+*.tsbuildinfo
+papercal-data.json
+papercal-window.json
+Thumbs.db
+.DS_Store
