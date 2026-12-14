@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import wallpaperConfig from '../electron/wallpaper-presets.json';
 import {
   AppData,
+  CalendarActivityEvent,
   CalendarSettings,
   CalendarViewMode,
   DiaryEntry,
@@ -17,11 +18,14 @@ import {
 } from './types';
 import {
   DEFAULT_CALENDAR_SETTINGS,
+  RECOMMENDED_CONTENT_OPACITY,
+  RECOMMENDED_UI_OPACITY,
   generateId,
   loadAppData,
   saveAppData,
 } from './utils/storage';
 import { parseDateKey } from './utils/date';
+import { fillEmptyDiariesFromCalendar } from './utils/timeline';
 import { TitleBar } from './components/TitleBar';
 import { CalendarView } from './components/CalendarView';
 import { TodoView } from './components/TodoView';
@@ -34,8 +38,10 @@ import { MikuPet } from './components/MikuPet';
 
 export const App: React.FC = () => {
   const [data, setData] = useState<AppData | null>(null);
+  const [dataLoadFailed, setDataLoadFailed] = useState(false);
   const [mainTab, setMainTab] = useState<MainTab>('calendar');
   const [calendarViewMode, setCalendarViewMode] = useState<CalendarViewMode>('3weeks');
+  const [calendarToolbarHost, setCalendarToolbarHost] = useState<HTMLDivElement | null>(null);
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
   const [smartFilter, setSmartFilter] = useState<SmartFilter | null>('today');
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
@@ -48,6 +54,7 @@ export const App: React.FC = () => {
   const [timelineModalOpen, setTimelineModalOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [celebrationTrigger, setCelebrationTrigger] = useState(0);
+  const [latestActivity, setLatestActivity] = useState<CalendarActivityEvent | null>(null);
   const [morphPhase, setMorphPhase] = useState<'idle' | 'exiting' | 'entering'>('idle');
 
   const [windowState, setWindowState] = useState<WindowState>({
@@ -58,7 +65,14 @@ export const App: React.FC = () => {
     locked: false,
   });
 
-  const isLoadedRef = useRef(false);
+  const initialDataRef = useRef<AppData | null>(null);
+  const dataRef = useRef<AppData | null>(null);
+  dataRef.current = data;
+  const activitySeqRef = useRef(0);
+
+  const emitActivity = useCallback((event: Omit<CalendarActivityEvent, 'id'>) => {
+    setLatestActivity({ ...event, id: ++activitySeqRef.current });
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -66,20 +80,26 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    let active = true;
     loadAppData().then((loaded) => {
+      if (!active) return;
+      initialDataRef.current = loaded;
       setData(loaded);
-      isLoadedRef.current = true;
+    }).catch((error) => {
+      console.error('Failed to load app data:', error);
+      if (active) setDataLoadFailed(true);
     });
 
     if (window.paperCalAPI) {
       window.paperCalAPI.getWindowState().then((st) => {
-        if (st) setWindowState(st);
+        if (active && st) setWindowState(st);
       });
-      const unsub = window.paperCalAPI.onWindowStateChanged((st) => {
-        setWindowState(st);
-      });
-      return unsub;
     }
+    const unsubscribe = window.paperCalAPI?.onWindowStateChanged(setWindowState);
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
   }, []);
 
   const calendarSettings: CalendarSettings = {
@@ -87,15 +107,26 @@ export const App: React.FC = () => {
     ...(data?.calendarSettings || {}),
   };
 
-  // Apply light/dark theme to root document
+  const uiOpacity = Math.max(0.1, Math.min(0.95, calendarSettings.uiOpacity ?? RECOMMENDED_UI_OPACITY));
+  const contentOpacity = Math.max(
+    0.1,
+    Math.min(0.95, calendarSettings.contentOpacity ?? RECOMMENDED_CONTENT_OPACITY)
+  );
+
+  // Apply light/dark theme & independent dual-channel opacity variables to root document
   useEffect(() => {
     document.documentElement.dataset.theme = calendarSettings.theme;
-  }, [calendarSettings.theme]);
+    document.documentElement.style.setProperty('--ui-alpha', uiOpacity.toFixed(2));
+    document.documentElement.style.setProperty('--content-alpha', contentOpacity.toFixed(2));
+  }, [calendarSettings.theme, uiOpacity, contentOpacity]);
 
   useEffect(() => {
-    if (!isLoadedRef.current || !data) return;
-    saveAppData(data);
-  }, [data]);
+    if (!data || data === initialDataRef.current) return;
+    saveAppData(data).catch((error) => {
+      console.error('Failed to save app data:', error);
+      showToast('保存失败，修改仍在当前窗口中');
+    });
+  }, [data, showToast]);
 
   const handleUpdateCalendarSettings = useCallback((next: CalendarSettings) => {
     setData((prev) => (prev ? { ...prev, calendarSettings: next } : prev));
@@ -108,18 +139,18 @@ export const App: React.FC = () => {
 
   const handleChangeLayerMode = useCallback(
     async (mode: WindowLayerMode) => {
+      const valid: WindowLayerMode = mode === 'normal' ? 'normal' : 'desktop';
       if (window.paperCalAPI?.setLayerMode) {
-        const updated = await window.paperCalAPI.setLayerMode(mode);
+        const updated = await window.paperCalAPI.setLayerMode(valid);
         setWindowState(updated);
       } else {
         setWindowState((prev) => ({
           ...prev,
-          layerMode: mode,
-          alwaysOnTop: mode === 'top',
+          layerMode: valid,
+          alwaysOnTop: false,
         }));
       }
-      const label = mode === 'desktop' ? '嵌入桌面' : mode === 'top' ? '窗口置顶' : '普通窗口';
-      showToast(`已切换：${label}`);
+      showToast(`已切换：${valid === 'desktop' ? '贴合桌面' : '普通窗口'}`);
     },
     [showToast]
   );
@@ -135,15 +166,30 @@ export const App: React.FC = () => {
     showToast(next ? '已锁定位置' : '已解锁位置');
   }, [windowState.locked, showToast]);
 
-  const handleChangeOpacity = useCallback(async (value: number) => {
-    const clamped = Math.max(0.25, Math.min(1, value));
-    if (window.paperCalAPI) {
-      const updated = await window.paperCalAPI.setOpacity(clamped);
-      setWindowState(updated);
-    } else {
-      setWindowState((prev) => ({ ...prev, opacity: clamped }));
-    }
-  }, []);
+  const handleChangeUiOpacity = useCallback(
+    (value: number) => {
+      const clamped = Math.max(0.1, Math.min(0.95, value));
+      handleUpdateCalendarSettings({ ...calendarSettings, uiOpacity: clamped });
+    },
+    [calendarSettings, handleUpdateCalendarSettings]
+  );
+
+  const handleChangeContentOpacity = useCallback(
+    (value: number) => {
+      const clamped = Math.max(0.1, Math.min(0.95, value));
+      handleUpdateCalendarSettings({ ...calendarSettings, contentOpacity: clamped });
+    },
+    [calendarSettings, handleUpdateCalendarSettings]
+  );
+
+  const handleResetOpacity = useCallback(() => {
+    handleUpdateCalendarSettings({
+      ...calendarSettings,
+      uiOpacity: RECOMMENDED_UI_OPACITY,
+      contentOpacity: RECOMMENDED_CONTENT_OPACITY,
+    });
+    showToast('已恢复默认推荐透明度（UI 65% · 文字 92%）');
+  }, [calendarSettings, handleUpdateCalendarSettings, showToast]);
 
   const handleToggleWidgetMode = useCallback(async () => {
     if (morphPhase !== 'idle') return;
@@ -196,9 +242,7 @@ export const App: React.FC = () => {
   );
 
   const handleCycleLayerMode = useCallback(() => {
-    const order: WindowLayerMode[] = ['desktop', 'normal', 'top'];
-    const idx = order.indexOf(windowState.layerMode);
-    const next = order[(idx + 1) % order.length];
+    const next: WindowLayerMode = windowState.layerMode === 'desktop' ? 'normal' : 'desktop';
     handleChangeLayerMode(next);
   }, [windowState.layerMode, handleChangeLayerMode]);
 
@@ -215,41 +259,61 @@ export const App: React.FC = () => {
     }
   }, [showToast]);
 
-  const handleToggleTask = useCallback((taskId: string, dateKey?: string) => {
-    let becameCompleted = false;
-    setData((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        tasks: prev.tasks.map((task) => {
-          if (task.id !== taskId) return task;
-          if (task.repeat !== 'none' && dateKey) {
-            const set = new Set(task.completedDates || []);
-            if (set.has(dateKey)) set.delete(dateKey);
-            else {
-              set.add(dateKey);
-              becameCompleted = true;
+  const handleToggleTask = useCallback(
+    (taskId: string, dateKey?: string) => {
+      const target = dataRef.current?.tasks.find((t) => t.id === taskId);
+      let becameCompleted = false;
+      if (target) {
+        if (target.repeat !== 'none' && dateKey) {
+          becameCompleted = !(target.completedDates || []).includes(dateKey);
+        } else {
+          becameCompleted = !target.completed;
+        }
+      }
+
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          tasks: prev.tasks.map((task) => {
+            if (task.id !== taskId) return task;
+            if (task.repeat !== 'none' && dateKey) {
+              const set = new Set(task.completedDates || []);
+              if (set.has(dateKey)) set.delete(dateKey);
+              else set.add(dateKey);
+              return { ...task, completedDates: Array.from(set) };
             }
-            return { ...task, completedDates: Array.from(set) };
-          }
-          if (!task.completed) becameCompleted = true;
-          return { ...task, completed: !task.completed };
-        }),
-      };
-    });
-    setTimeout(() => {
-      if (becameCompleted) setCelebrationTrigger((c) => c + 1);
-    }, 30);
-  }, []);
+            return { ...task, completed: !task.completed };
+          }),
+        };
+      });
+
+      if (target) {
+        emitActivity({
+          kind: becameCompleted ? 'complete' : 'uncomplete',
+          title: target.title,
+          dateKey: dateKey || target.dueDate,
+          source: 'calendar',
+        });
+      }
+      if (becameCompleted) {
+        setTimeout(() => setCelebrationTrigger((c) => c + 1), 30);
+      }
+    },
+    [emitActivity]
+  );
 
   const handleAddTask = useCallback(
-    (payload: {
-      title: string;
-      listId: string;
-      dueDate: string | null;
-      priority?: Priority;
-      startTime?: string;
-    }) => {
+    (
+      payload: {
+        title: string;
+        listId: string;
+        dueDate: string | null;
+        priority?: Priority;
+        startTime?: string;
+      },
+      source: 'calendar' | 'pet-chat' = 'calendar'
+    ) => {
       const newTask: TaskItem = {
         id: generateId('task'),
         title: payload.title,
@@ -265,46 +329,90 @@ export const App: React.FC = () => {
         createdAt: new Date().toISOString(),
       };
       setData((prev) => (prev ? { ...prev, tasks: [...prev.tasks, newTask] } : prev));
+      emitActivity({
+        kind: 'add',
+        title: payload.title,
+        dateKey: payload.dueDate,
+        source,
+      });
       return newTask.id;
     },
-    []
+    [emitActivity]
   );
 
   const handleQuickAddFromCalendar = useCallback(
-    (title: string, dueDate: string, startTime?: string) => {
+    (
+      title: string,
+      dueDate: string,
+      startTime?: string,
+      source: 'calendar' | 'pet-chat' = 'calendar'
+    ) => {
       const defaultListId = data?.lists[0]?.id || 'daily';
-      handleAddTask({
-        title,
-        listId: defaultListId,
-        dueDate,
-        startTime,
-      });
+      handleAddTask(
+        {
+          title,
+          listId: defaultListId,
+          dueDate,
+          startTime,
+        },
+        source
+      );
     },
     [data?.lists, handleAddTask]
   );
 
-  const handleUpdateTask = useCallback((updated: TaskItem) => {
-    setData((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        tasks: prev.tasks.map((t) => (t.id === updated.id ? updated : t)),
-      };
-    });
-  }, []);
+  const handleUpdateTask = useCallback(
+    (updated: TaskItem) => {
+      const prevTask = dataRef.current?.tasks.find((t) => t.id === updated.id);
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) => (t.id === updated.id ? updated : t)),
+        };
+      });
+      if (
+        prevTask &&
+        updated.title.trim() &&
+        prevTask.title.trim() !== updated.title.trim()
+      ) {
+        emitActivity({
+          kind: 'edit',
+          title: updated.title.trim(),
+          previousTitle: prevTask.title.trim(),
+          dateKey: updated.dueDate,
+          source: 'calendar',
+        });
+      }
+    },
+    [emitActivity]
+  );
 
-  const handleDeleteTask = useCallback((taskId: string) => {
-    setData((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        tasks: prev.tasks.filter((t) => t.id !== taskId),
-      };
-    });
-  }, []);
+  const handleDeleteTask = useCallback(
+    (taskId: string) => {
+      const target = dataRef.current?.tasks.find((t) => t.id === taskId);
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          tasks: prev.tasks.filter((t) => t.id !== taskId),
+        };
+      });
+      if (target) {
+        emitActivity({
+          kind: 'delete',
+          title: target.title,
+          dateKey: target.dueDate,
+          source: 'calendar',
+        });
+      }
+    },
+    [emitActivity]
+  );
 
   const handleRescheduleTask = useCallback(
     (taskId: string, newDateKey: string, newStartTime?: string) => {
+      const target = dataRef.current?.tasks.find((t) => t.id === taskId);
       setData((prev) => {
         if (!prev) return prev;
         return {
@@ -320,8 +428,45 @@ export const App: React.FC = () => {
           }),
         };
       });
+      if (target && target.dueDate !== newDateKey) {
+        emitActivity({
+          kind: 'reschedule',
+          title: target.title,
+          fromDateKey: target.dueDate,
+          dateKey: newDateKey,
+          source: 'calendar',
+        });
+      }
     },
-    []
+    [emitActivity]
+  );
+
+  const handleMoveDayTasks = useCallback(
+    (fromDateKey: string, toDateKey: string) => {
+      if (fromDateKey === toDateKey) return;
+      const moving = (dataRef.current?.tasks || []).filter((t) => t.dueDate === fromDateKey);
+      const moved = moving.length;
+      setData((prev) => {
+        if (!prev) return prev;
+        const nextTasks = prev.tasks.map((t) =>
+          t.dueDate === fromDateKey ? { ...t, dueDate: toDateKey } : t
+        );
+        return { ...prev, tasks: nextTasks };
+      });
+      if (moved > 0) {
+        const [, m, d] = toDateKey.split('-');
+        showToast(`已将 ${moved} 项日程移至 ${Number(m)}/${Number(d)}`);
+        emitActivity({
+          kind: 'move-day',
+          title: moving[0].title,
+          fromDateKey,
+          dateKey: toDateKey,
+          count: moved,
+          source: 'calendar',
+        });
+      }
+    },
+    [showToast, emitActivity]
   );
 
   const handleImportTasks = useCallback((newTasks: TaskItem[]) => {
@@ -340,6 +485,22 @@ export const App: React.FC = () => {
       };
     });
   }, []);
+
+  const handleFillEmptyDiaries = useCallback((date: string) => {
+    if (!data) return 0;
+    const updatedAt = new Date().toISOString();
+    const result = fillEmptyDiariesFromCalendar(data.tasks, data.diaries, date, updatedAt);
+    if (!result.filled) return 0;
+
+    setData((prev) => {
+      if (!prev) return prev;
+      const next = prev === data
+        ? result
+        : fillEmptyDiariesFromCalendar(prev.tasks, prev.diaries, date, updatedAt);
+      return next.filled ? { ...prev, diaries: next.diaries } : prev;
+    });
+    return result.filled;
+  }, [data]);
 
   const handleAddImagesAutoDated = useCallback(
     (items: { dateKey: string; image: DiaryImage }[]) => {
@@ -413,22 +574,15 @@ export const App: React.FC = () => {
   if (!data) {
     return (
       <div className="h-screen w-screen flex items-center justify-center paper-surface rounded-lg border border-[var(--paper-border)] text-[var(--ink-secondary)] text-[13px]">
-        加载中...
+        {dataLoadFailed ? '无法读取日记日数据，请重新打开软件。' : '加载中...'}
       </div>
     );
   }
 
-  const isWebPreview = !window.paperCalAPI?.isElectron;
-  const webOpacityStyle = isWebPreview ? { opacity: windowState.opacity } : undefined;
-
   const morphStyle: React.CSSProperties = {
-    ...(webOpacityStyle || {}),
     transformOrigin: 'top right',
     willChange: 'transform, opacity',
-    opacity:
-      morphPhase === 'exiting' || morphPhase === 'entering'
-        ? 0
-        : webOpacityStyle?.opacity ?? 1,
+    opacity: morphPhase === 'exiting' || morphPhase === 'entering' ? 0 : 1,
     transform:
       morphPhase === 'exiting'
         ? 'scale(0.92) translate3d(14px, -6px, 0)'
@@ -447,8 +601,12 @@ export const App: React.FC = () => {
         <WidgetView
           windowState={windowState}
           theme={calendarSettings.theme}
+          uiOpacity={uiOpacity}
+          contentOpacity={contentOpacity}
           onToggleTheme={handleToggleTheme}
-          onChangeOpacity={handleChangeOpacity}
+          onChangeUiOpacity={handleChangeUiOpacity}
+          onChangeContentOpacity={handleChangeContentOpacity}
+          onResetOpacity={handleResetOpacity}
           onToggleLock={handleToggleLock}
           onCycleLayerMode={handleCycleLayerMode}
           onToggleWidgetMode={handleToggleWidgetMode}
@@ -479,12 +637,17 @@ export const App: React.FC = () => {
       <TitleBar
         windowState={windowState}
         theme={calendarSettings.theme}
+        uiOpacity={uiOpacity}
+        contentOpacity={contentOpacity}
         onToggleTheme={handleToggleTheme}
-        onChangeOpacity={handleChangeOpacity}
+        onChangeUiOpacity={handleChangeUiOpacity}
+        onChangeContentOpacity={handleChangeContentOpacity}
+        onResetOpacity={handleResetOpacity}
         onToggleLock={handleToggleLock}
         onCycleLayerMode={handleCycleLayerMode}
         mainTab={mainTab}
         onSelectMainTab={setMainTab}
+        calendarToolbarRef={mainTab === 'calendar' ? setCalendarToolbarHost : undefined}
         onToggleWidgetMode={handleToggleWidgetMode}
         onOpenSettings={() => setSettingsOpen(true)}
       />
@@ -498,6 +661,7 @@ export const App: React.FC = () => {
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {mainTab === 'calendar' && (
           <CalendarView
+            toolbarHost={calendarToolbarHost}
             selectedDate={selectedDate}
             onSelectDate={setSelectedDate}
             viewMode={calendarViewMode}
@@ -516,6 +680,7 @@ export const App: React.FC = () => {
             onDeleteTask={handleDeleteTask}
             onQuickAddTask={handleQuickAddFromCalendar}
             onRescheduleTask={handleRescheduleTask}
+            onMoveDayTasks={handleMoveDayTasks}
             onOpenDiaryForDate={(key) => {
               setSelectedDate(parseDateKey(key));
               setMainTab('diary');
@@ -558,6 +723,7 @@ export const App: React.FC = () => {
               tasks={data.tasks}
               llmConfig={data.llmConfig}
               onSaveDiary={handleSaveDiary}
+              onFillEmptyDiaries={handleFillEmptyDiaries}
               onAddImagesAutoDated={handleAddImagesAutoDated}
               onAddExtractedTasks={handleAddExtractedTasks}
               onOpenLLMSettings={() => setSettingsOpen(true)}
@@ -584,8 +750,11 @@ export const App: React.FC = () => {
           diaries={data.diaries}
           llmConfig={data.llmConfig}
           celebrationTrigger={celebrationTrigger}
+          latestActivity={latestActivity}
           paused={settingsOpen || timelineModalOpen}
-          onQuickAddTask={(title, dueDate) => handleQuickAddFromCalendar(title, dueDate)}
+          onQuickAddTask={(title, dueDate) =>
+            handleQuickAddFromCalendar(title, dueDate, undefined, 'pet-chat')
+          }
           onOpenSettings={() => setSettingsOpen(true)}
         />
       )}
@@ -597,7 +766,9 @@ export const App: React.FC = () => {
         onUpdateCalendarSettings={handleUpdateCalendarSettings}
         windowState={windowState}
         onChangeLayerMode={handleChangeLayerMode}
-        onChangeOpacity={handleChangeOpacity}
+        onChangeUiOpacity={handleChangeUiOpacity}
+        onChangeContentOpacity={handleChangeContentOpacity}
+        onResetOpacity={handleResetOpacity}
         onToggleLock={handleToggleLock}
         onSnapToBoard={handleSnapToBoard}
         onSetWallpaper={handleSetWallpaper}

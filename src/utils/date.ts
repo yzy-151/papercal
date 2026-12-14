@@ -33,14 +33,18 @@ export function isSameDay(a: Date, b: Date): boolean {
 }
 
 /**
- * Returns 42 days (6 rows x 7 cols), starting from Monday
+ * Returns the exact number of weeks (4, 5, or 6 rows x 7 cols) needed to display the month, starting from Monday.
+ * No trailing week completely outside the month unless `fixedSixWeeks` is true.
  */
-export function getMonthGridDays(year: number, month: number): Date[] {
+export function getMonthGridDays(year: number, month: number, fixedSixWeeks = false): Date[] {
   const firstDay = new Date(year, month, 1);
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
   const startOffset = (firstDay.getDay() + 6) % 7;
+  const totalWeeks = fixedSixWeeks ? 6 : Math.ceil((startOffset + daysInMonth) / 7);
+  const totalDays = totalWeeks * 7;
   const gridStart = new Date(year, month, 1 - startOffset);
   const days: Date[] = [];
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < totalDays; i++) {
     days.push(new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i));
   }
   return days;

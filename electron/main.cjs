@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { randomUUID } = require('node:crypto');
 const { execFile, spawn } = require('child_process');
 const { board: BOARD_RATIO, presets: WALLPAPER_PRESETS } = require('./wallpaper-presets.json');
 
@@ -28,18 +29,103 @@ function getWallpaperPath(wallpaperId) {
   return candidates[1];
 }
 
-function getBoardBounds() {
-  const display = screen.getPrimaryDisplay();
-  const { x, y, width, height } = display.bounds;
-  const left = Math.round(x + width * BOARD_RATIO.left);
-  const top = Math.round(y + height * BOARD_RATIO.top);
-  const right = Math.round(x + width * (BOARD_RATIO.left + BOARD_RATIO.width));
-  const bottom = Math.round(y + height * (BOARD_RATIO.top + BOARD_RATIO.height));
-  return { x: left, y: top, width: right - left, height: bottom - top };
+function clampRatio(r) {
+  const width = Math.max(0.32, Math.min(0.96, Number(r?.width) || BOARD_RATIO.width));
+  const height = Math.max(0.38, Math.min(0.96, Number(r?.height) || BOARD_RATIO.height));
+  const left = Math.max(0, Math.min(1 - width, typeof r?.left === 'number' ? r.left : BOARD_RATIO.left));
+  const top = Math.max(0, Math.min(1 - height, typeof r?.top === 'number' ? r.top : BOARD_RATIO.top));
+  return { left, top, width, height };
+}
+
+function getWorkAreaForDisplay(display) {
+  const d = display || screen.getPrimaryDisplay();
+  return d.workArea || d.bounds;
+}
+
+function ratioToBounds(ratio, display) {
+  const r = clampRatio(ratio);
+  const wa = getWorkAreaForDisplay(display);
+  const width = Math.max(620, Math.round(wa.width * r.width));
+  const height = Math.max(460, Math.round(wa.height * r.height));
+  const x = Math.round(wa.x + Math.max(0, Math.min(wa.width - width, wa.width * r.left)));
+  const y = Math.round(wa.y + Math.max(0, Math.min(wa.height - height, wa.height * r.top)));
+  return { x, y, width, height };
+}
+
+function boundsToRatio(bounds, display) {
+  const wa = getWorkAreaForDisplay(display || screen.getDisplayMatching(bounds));
+  if (!wa.width || !wa.height) return { ...BOARD_RATIO };
+  return clampRatio({
+    left: (bounds.x - wa.x) / wa.width,
+    top: (bounds.y - wa.y) / wa.height,
+    width: bounds.width / wa.width,
+    height: bounds.height / wa.height,
+  });
+}
+
+function getWidgetBounds(display) {
+  const wa = getWorkAreaForDisplay(display);
+  const widgetW = Math.max(336, Math.min(430, Math.round(wa.width * 0.22)));
+  const widgetH = Math.max(480, Math.min(680, Math.round(wa.height * 0.66)));
+  const margin = Math.max(16, Math.round(wa.width * 0.015));
+  return {
+    x: wa.x + wa.width - widgetW - margin,
+    y: wa.y + Math.max(20, Math.round(wa.height * 0.03)),
+    width: widgetW,
+    height: widgetH,
+  };
+}
+
+function getBoardBounds(display) {
+  return ratioToBounds(BOARD_RATIO, display);
+}
+
+function applyResponsiveZoom() {
+  if (!mainWindow || mainWindow.isDestroyed() || windowState.widgetMode) return;
+  const { width } = mainWindow.getBounds();
+  // Baseline comfortable design width is ~1080px; gently scale up on 24"+ / 2K / 4K screens so typography stays balanced
+  const factor = width > 1180 ? Math.min(1.22, Number((width / 1120).toFixed(2))) : 1;
+  mainWindow.webContents.setZoomFactor(factor);
 }
 
 function getDataFilePath() {
   return path.join(app.getPath('userData'), 'papercal-data.json');
+}
+
+function getDataBackupPath() {
+  return path.join(app.getPath('userData'), 'papercal-data.backup.json');
+}
+
+function validateAppData(data) {
+  if (!data || !Array.isArray(data.lists) || !Array.isArray(data.tasks) ||
+      (data.diaries != null && (typeof data.diaries !== 'object' || Array.isArray(data.diaries)))) {
+    throw new Error('日记日数据格式错误');
+  }
+  return data;
+}
+
+function loadStoredAppData() {
+  let readError;
+  for (const filePath of [getDataFilePath(), getDataBackupPath()]) {
+    try {
+      const contents = fs.readFileSync(filePath, 'utf-8').replace(/^\uFEFF/, '');
+      return validateAppData(JSON.parse(contents));
+    } catch (error) {
+      if (error.code !== 'ENOENT') readError ??= error;
+    }
+  }
+  if (readError) throw new Error('无法读取日记日数据', { cause: readError });
+  return null;
+}
+
+function writeAppDataAtomically(filePath, contents) {
+  const pendingPath = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(pendingPath, contents, { encoding: 'utf-8', flag: 'wx', flush: true });
+    fs.renameSync(pendingPath, filePath);
+  } finally {
+    if (fs.existsSync(pendingPath)) fs.unlinkSync(pendingPath);
+  }
 }
 
 function getWindowStatePath() {
@@ -75,6 +161,8 @@ function saveWindowState(state) {
 }
 
 let savedNormalBounds = null;
+let savedNormalRatio = { ...BOARD_RATIO };
+let isAdaptingDisplay = false;
 let windowState = {
   alwaysOnTop: false,
   layerMode: 'desktop',
@@ -95,12 +183,35 @@ function ensureWin32Helper() {
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 public class DesktopEmbed {
-  public const int GWL_EXSTYLE = -20;
+  private static long _keepBottomHwnd = 0;
+  private static Thread _guardThread = null;
+
+  private static void EnsureGuard() {
+    if (_guardThread != null) return;
+    _guardThread = new Thread(() => {
+      while (true) {
+        Thread.Sleep(160);
+        long h = Interlocked.Read(ref _keepBottomHwnd);
+        if (h != 0) {
+          SetWindowPos(new IntPtr(h), new IntPtr(1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+      }
+    });
+    _guardThread.IsBackground = true;
+    _guardThread.Start();
+  }
   public const int GWLP_HWNDPARENT = -8;
-  public const long WS_EX_TOOLWINDOW = 0x00000080L;
+  public const int GWL_STYLE = -16;
+  public const long WS_CAPTION = 0x00C00000;
+  public const long WS_THICKFRAME = 0x00040000;
+  public const int DWMWA_NCRENDERING_POLICY = 2;
+  public const int DWMWA_ALLOW_NCPAINT = 4;
+  public const int DWMNCRP_DISABLED = 1;
   public const uint SWP_NOSIZE = 0x0001;
   public const uint SWP_NOMOVE = 0x0002;
+  public const uint SWP_NOZORDER = 0x0004;
   public const uint SWP_NOACTIVATE = 0x0010;
   public const uint SWP_FRAMECHANGED = 0x0020;
 
@@ -110,29 +221,51 @@ public class DesktopEmbed {
   [DllImport("user32.dll")]
   public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
-  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtr")]
-  public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
-
   [DllImport("user32.dll", EntryPoint = "SetWindowLongPtr")]
   public static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
 
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+  public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+  [DllImport("dwmapi.dll")]
+  public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+  public static void DisableNativeFrame(long hwndVal) {
+    IntPtr hwnd = new IntPtr(hwndVal);
+    int policy = DWMNCRP_DISABLED;
+    int no = 0;
+    DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, ref policy, sizeof(int));
+    DwmSetWindowAttribute(hwnd, DWMWA_ALLOW_NCPAINT, ref no, sizeof(int));
+
+    long style = GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
+    long frameless = style & ~(WS_CAPTION | WS_THICKFRAME);
+    if (style != frameless) {
+      SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(frameless));
+      SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+  }
+
   public static void AttachDesktop(long hwndVal) {
+    EnsureGuard();
+    Interlocked.Exchange(ref _keepBottomHwnd, hwndVal);
     IntPtr hwnd = new IntPtr(hwndVal);
     IntPtr progman = FindWindow("Progman", null);
-    if (progman != IntPtr.Zero) {
+    if (progman != IntPtr.Zero && GetWindowLongPtr(hwnd, GWLP_HWNDPARENT) != progman) {
       SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, progman);
     }
-    long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
-    SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex | WS_EX_TOOLWINDOW));
-    SetWindowPos(hwnd, new IntPtr(1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    DisableNativeFrame(hwndVal);
+    SetWindowPos(hwnd, new IntPtr(1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   }
 
   public static void DetachDesktop(long hwndVal) {
+    Interlocked.Exchange(ref _keepBottomHwnd, 0);
     IntPtr hwnd = new IntPtr(hwndVal);
-    SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, IntPtr.Zero);
-    long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
-    SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(ex & ~WS_EX_TOOLWINDOW));
-    SetWindowPos(hwnd, new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    if (GetWindowLongPtr(hwnd, GWLP_HWNDPARENT) != IntPtr.Zero) {
+      SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, IntPtr.Zero);
+    }
+    DisableNativeFrame(hwndVal);
+    SetWindowPos(hwnd, new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   }
 
   public static void PushBottom(long hwndVal) {
@@ -149,6 +282,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     if ($cmd -eq 'ATTACH') { [DesktopEmbed]::AttachDesktop($h) }
     elseif ($cmd -eq 'DETACH') { [DesktopEmbed]::DetachDesktop($h) }
     elseif ($cmd -eq 'BOTTOM') { [DesktopEmbed]::PushBottom($h) }
+    elseif ($cmd -eq 'FRAME') { [DesktopEmbed]::DisableNativeFrame($h) }
   }
 }
 `;
@@ -190,6 +324,7 @@ function scheduleBottomEnforce() {
   sendWindowToDesktopBottom();
   bottomTimer = setTimeout(() => {
     sendWindowToDesktopBottom();
+    setTimeout(() => sendWindowToDesktopBottom(), 140);
   }, 40);
 }
 
@@ -208,47 +343,44 @@ function createWindow() {
   }
   const board = getBoardBounds();
 
-  const initialLayerMode =
-    loaded.layerMode === 'desktop' || loaded.layerMode === 'normal' || loaded.layerMode === 'top'
-      ? loaded.layerMode
-      : loaded.alwaysOnTop
-      ? 'top'
-      : 'desktop';
-
+  // Always start pinned on the desktop by default (never floating above other apps)
   windowState = {
-    alwaysOnTop: initialLayerMode === 'top',
-    layerMode: initialLayerMode,
-    opacity: typeof loaded.opacity === 'number' ? Math.max(0.25, Math.min(1, loaded.opacity)) : 0.94,
+    alwaysOnTop: false,
+    layerMode: 'desktop',
+    opacity: 1,
     widgetMode: Boolean(loaded.widgetMode),
     locked: Boolean(loaded.locked),
   };
 
-  savedNormalBounds = {
-    x: typeof loaded.x === 'number' ? loaded.x : board.x,
-    y: typeof loaded.y === 'number' ? loaded.y : board.y,
-    width: typeof loaded.width === 'number' ? loaded.width : board.width,
-    height: typeof loaded.height === 'number' ? loaded.height : board.height,
-  };
+  // Always compute bounds proportionally against the current screen workArea so switching to a 24"/27" monitor fits naturally
+  savedNormalRatio = loaded.boundsRatio ? clampRatio(loaded.boundsRatio) : { ...BOARD_RATIO };
+  const proportionalBounds = ratioToBounds(savedNormalRatio);
+  savedNormalBounds = proportionalBounds;
 
-  const width = windowState.widgetMode ? 370 : savedNormalBounds.width;
-  const height = windowState.widgetMode ? 580 : savedNormalBounds.height;
+  const initialBounds = windowState.widgetMode
+    ? getWidgetBounds()
+    : savedNormalBounds;
 
   mainWindow = new BrowserWindow({
-    width,
-    height,
-    x: savedNormalBounds.x,
-    y: savedNormalBounds.y,
+    title: '',
+    show: false,
+    width: initialBounds.width,
+    height: initialBounds.height,
+    x: initialBounds.x,
+    y: initialBounds.y,
     minWidth: windowState.widgetMode ? 320 : 620,
     minHeight: windowState.widgetMode ? 420 : 460,
     frame: false,
     thickFrame: false,
+    roundedCorners: false,
+    maximizable: false,
     transparent: true,
     backgroundColor: '#00000000',
-    alwaysOnTop: windowState.layerMode === 'top',
+    alwaysOnTop: false,
     skipTaskbar: windowState.layerMode === 'desktop',
     hasShadow: false,
-    resizable: !windowState.locked,
-    movable: !windowState.locked,
+    resizable: true,
+    movable: true,
     icon: createTrayIcon(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -257,7 +389,24 @@ function createWindow() {
     },
   });
 
-  mainWindow.setOpacity(windowState.opacity);
+  // Keep the web title for the renderer and let TitleBar render the only visible caption.
+  mainWindow.on('page-title-updated', (event) => event.preventDefault());
+  mainWindow.setTitle('');
+  sendWin32Cmd('FRAME');
+
+  // Keep OS window opacity at 1.0 so popups/modals remain 100% opaque while CSS controls independent UI & text opacity
+  mainWindow.setOpacity(1);
+
+  mainWindow.once('ready-to-show', () => {
+    applyResponsiveZoom();
+    if (windowState.layerMode === 'desktop') {
+      sendWin32Cmd('ATTACH');
+      mainWindow.showInactive();
+    } else {
+      sendWin32Cmd('DETACH');
+      mainWindow.show();
+    }
+  });
 
   const devUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
   const distIndex = path.join(__dirname, '..', 'dist', 'index.html');
@@ -272,21 +421,13 @@ function createWindow() {
     mainWindow.loadFile(distIndex);
   }
 
-  mainWindow.once('ready-to-show', () => {
-    if (windowState.layerMode === 'desktop') {
-      sendWin32Cmd('ATTACH');
-      scheduleBottomEnforce();
-    }
+  // Enforce lock without toggling OS WS_THICKFRAME (prevents classic white titlebar flash)
+  mainWindow.on('will-resize', (event) => {
+    if (windowState.locked) event.preventDefault();
   });
-
-  // Intercept WM_WINDOWPOSCHANGED (0x0047) & focus/blur to keep window pinned strictly on desktop below all other apps
-  if (typeof mainWindow.hookWindowMessage === 'function') {
-    mainWindow.hookWindowMessage(0x0047, () => {
-      if (windowState.layerMode === 'desktop') {
-        sendWindowToDesktopBottom();
-      }
-    });
-  }
+  mainWindow.on('will-move', (event) => {
+    if (windowState.locked) event.preventDefault();
+  });
 
   mainWindow.on('focus', () => {
     if (windowState.layerMode === 'desktop') {
@@ -302,8 +443,12 @@ function createWindow() {
     if (windowState.layerMode === 'desktop') {
       sendWin32Cmd('ATTACH');
       scheduleBottomEnforce();
+    } else {
+      sendWin32Cmd('FRAME');
     }
   });
+
+  mainWindow.on('restore', () => sendWin32Cmd('FRAME'));
 
   mainWindow.on('close', (event) => {
     if (!isQuitting) {
@@ -317,16 +462,53 @@ function createWindow() {
 }
 
 function persistCurrentState() {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!mainWindow || mainWindow.isDestroyed() || isAdaptingDisplay) return;
   const bounds = mainWindow.getBounds();
   if (!windowState.widgetMode) {
     savedNormalBounds = bounds;
+    savedNormalRatio = boundsToRatio(bounds);
+    applyResponsiveZoom();
   }
   saveWindowState({
     ...savedNormalBounds,
+    boundsRatio: savedNormalRatio,
     ...windowState,
     wallpaperId: activeWallpaperId,
   });
+}
+
+function adaptWindowToDisplayChange() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  isAdaptingDisplay = true;
+  try {
+    const primary = screen.getPrimaryDisplay();
+    if (windowState.widgetMode) {
+      mainWindow.setBounds(getWidgetBounds(primary));
+      mainWindow.webContents.setZoomFactor(1);
+    } else {
+      const nextBounds = ratioToBounds(savedNormalRatio, primary);
+      savedNormalBounds = nextBounds;
+      mainWindow.setBounds(nextBounds);
+      applyResponsiveZoom();
+    }
+    if (windowState.layerMode === 'desktop') scheduleBottomEnforce();
+  } finally {
+    setTimeout(() => {
+      isAdaptingDisplay = false;
+    }, 120);
+  }
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  if (windowState.layerMode === 'desktop') {
+    mainWindow.showInactive();
+    scheduleBottomEnforce();
+  } else {
+    mainWindow.show();
+    mainWindow.focus();
+  }
 }
 
 function createTray() {
@@ -337,12 +519,7 @@ function createTray() {
     const contextMenu = Menu.buildFromTemplate([
       {
         label: '显示主窗口',
-        click: () => {
-          if (mainWindow) {
-            mainWindow.show();
-            if (windowState.layerMode !== 'desktop') mainWindow.focus();
-          }
-        },
+        click: showMainWindow,
       },
       {
         label: '对齐默认桌面区域',
@@ -350,7 +527,7 @@ function createTray() {
       },
       { type: 'separator' },
       {
-        label: windowState.layerMode === 'desktop' ? '✓ 嵌入桌面（壁纸之上）' : '嵌入桌面（壁纸之上）',
+        label: windowState.layerMode === 'desktop' ? '✓ 贴合桌面' : '贴合桌面',
         click: () => {
           setLayerMode('desktop');
           updateTrayMenu();
@@ -360,13 +537,6 @@ function createTray() {
         label: windowState.layerMode === 'normal' ? '✓ 普通窗口' : '普通窗口',
         click: () => {
           setLayerMode('normal');
-          updateTrayMenu();
-        },
-      },
-      {
-        label: windowState.layerMode === 'top' ? '✓ 窗口置顶' : '窗口置顶',
-        click: () => {
-          setLayerMode('top');
           updateTrayMenu();
         },
       },
@@ -392,44 +562,38 @@ function createTray() {
   updateTrayMenu();
 
   tray.on('click', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isVisible()) {
-      if (windowState.layerMode !== 'desktop') mainWindow.focus();
-    } else {
-      mainWindow.show();
-    }
+    showMainWindow();
   });
 }
 
 function setLayerMode(mode) {
-  const valid = mode === 'desktop' || mode === 'normal' || mode === 'top' ? mode : 'desktop';
+  const valid = mode === 'normal' ? 'normal' : 'desktop';
   windowState.layerMode = valid;
-  windowState.alwaysOnTop = valid === 'top';
+  windowState.alwaysOnTop = false;
   if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setAlwaysOnTop(false);
     if (valid === 'desktop') {
-      mainWindow.setAlwaysOnTop(false);
       mainWindow.setSkipTaskbar(true);
       sendWin32Cmd('ATTACH');
       scheduleBottomEnforce();
     } else {
-      sendWin32Cmd('DETACH');
       mainWindow.setSkipTaskbar(false);
-      mainWindow.setAlwaysOnTop(valid === 'top', 'floating');
+      sendWin32Cmd('DETACH');
     }
     mainWindow.webContents.send('window-state-changed', windowState);
   }
   persistCurrentState();
 }
 
-function setAlwaysOnTop(flag) {
-  setLayerMode(flag ? 'top' : 'desktop');
+function setAlwaysOnTop(_flag) {
+  setLayerMode('normal');
 }
 
-function setWindowOpacity(val) {
-  const clamped = Math.max(0.25, Math.min(1, Number(val) || 1));
-  windowState.opacity = clamped;
+function setWindowOpacity(_val) {
+  // Opacity is now handled per-layer in CSS (UI background vs text content), keeping OS window crisp at 1.0
+  windowState.opacity = 1;
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.setOpacity(clamped);
+    mainWindow.setOpacity(1);
     mainWindow.webContents.send('window-state-changed', windowState);
   }
   persistCurrentState();
@@ -438,8 +602,7 @@ function setWindowOpacity(val) {
 function setLocked(flag) {
   windowState.locked = Boolean(flag);
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.setResizable(!windowState.locked);
-    mainWindow.setMovable(!windowState.locked);
+    // Never toggle setResizable/setMovable at runtime on frameless transparent Windows (causes native white caption bar)
     mainWindow.webContents.send('window-state-changed', windowState);
   }
   persistCurrentState();
@@ -449,13 +612,12 @@ function snapToBoard() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   if (mainWindow.isMaximized()) mainWindow.unmaximize();
   windowState.widgetMode = false;
+  savedNormalRatio = { ...BOARD_RATIO };
   const board = getBoardBounds();
   savedNormalBounds = board;
-  const wasResizable = mainWindow.isResizable();
-  if (!wasResizable) mainWindow.setResizable(true);
   mainWindow.setMinimumSize(620, 460);
   mainWindow.setBounds(board);
-  if (!wasResizable) mainWindow.setResizable(false);
+  applyResponsiveZoom();
   mainWindow.show();
   if (windowState.layerMode === 'desktop') scheduleBottomEnforce();
   mainWindow.webContents.send('window-state-changed', windowState);
@@ -467,38 +629,26 @@ function setWidgetMode(enabled) {
   const next = Boolean(enabled);
   if (next === windowState.widgetMode) return;
 
-  const wasResizable = mainWindow.isResizable();
-  if (!wasResizable) mainWindow.setResizable(true);
-
   if (next) {
     if (mainWindow.isMaximized()) mainWindow.unmaximize();
     savedNormalBounds = mainWindow.getBounds();
+    savedNormalRatio = boundsToRatio(savedNormalBounds);
     windowState.widgetMode = true;
     mainWindow.setMinimumSize(320, 420);
 
     const display = screen.getDisplayMatching(savedNormalBounds);
-    const { width: workW, x: workX, y: workY } = display.workArea;
-    const widgetW = 356;
-    const widgetH = 540;
-    mainWindow.setBounds({
-      x: workX + workW - widgetW - 24,
-      y: workY + 28,
-      width: widgetW,
-      height: widgetH,
-    });
+    mainWindow.setBounds(getWidgetBounds(display));
+    mainWindow.webContents.setZoomFactor(1);
   } else {
     windowState.widgetMode = false;
     mainWindow.setMinimumSize(620, 460);
-    const board = getBoardBounds();
-    mainWindow.setBounds({
-      x: savedNormalBounds?.x ?? board.x,
-      y: savedNormalBounds?.y ?? board.y,
-      width: Math.max(620, savedNormalBounds?.width ?? board.width),
-      height: Math.max(460, savedNormalBounds?.height ?? board.height),
-    });
+    const display = screen.getDisplayMatching(mainWindow.getBounds());
+    const target = ratioToBounds(savedNormalRatio, display);
+    savedNormalBounds = target;
+    mainWindow.setBounds(target);
+    applyResponsiveZoom();
   }
 
-  if (!wasResizable) mainWindow.setResizable(false);
   if (windowState.layerMode === 'desktop') scheduleBottomEnforce();
   mainWindow.webContents.send('window-state-changed', windowState);
   persistCurrentState();
@@ -616,22 +766,14 @@ ipcMain.handle('wallpaper:open-folder', async () => {
   }
 });
 
-ipcMain.handle('data:load', () => {
-  try {
-    const filePath = getDataFilePath();
-    if (fs.existsSync(filePath)) {
-      return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
-    }
-  } catch (e) {
-    console.error('Failed to load app data:', e);
-  }
-  return null;
-});
+ipcMain.handle('data:load', loadStoredAppData);
 
 ipcMain.handle('data:save', (_e, data) => {
   try {
-    const filePath = getDataFilePath();
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+    loadStoredAppData();
+    const contents = JSON.stringify(validateAppData(data), null, 2);
+    writeAppDataAtomically(getDataFilePath(), contents);
+    writeAppDataAtomically(getDataBackupPath(), contents);
     return { ok: true };
   } catch (e) {
     console.error('Failed to save app data:', e);
@@ -639,7 +781,7 @@ ipcMain.handle('data:save', (_e, data) => {
   }
 });
 
-ipcMain.handle('llm:chat', async (_e, { baseUrl, apiKey, model, messages }) => {
+ipcMain.handle('llm:chat', async (_e, { baseUrl, apiKey, model, messages, timeoutMs }) => {
   try {
     const cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
     const endpoint = cleanBase.endsWith('/chat/completions')
@@ -651,6 +793,9 @@ ipcMain.handle('llm:chat', async (_e, { baseUrl, apiKey, model, messages }) => {
     const resp = await fetch(endpoint, {
       method: 'POST',
       headers,
+      signal: Number.isInteger(timeoutMs) && timeoutMs > 0
+        ? AbortSignal.timeout(Math.min(timeoutMs, 60000))
+        : undefined,
       body: JSON.stringify({
         model,
         messages,
@@ -674,18 +819,36 @@ ipcMain.handle('llm:chat', async (_e, { baseUrl, apiKey, model, messages }) => {
   }
 });
 
-app.whenReady().then(() => {
-  createWindow();
-  createTray();
+if (process.platform === 'win32' && !app.commandLine.hasSwitch('user-data-dir')) {
+  const profile = path.join(app.getPath('appData'), 'papercal');
+  if (app.getPath('userData') !== profile) {
+    fs.mkdirSync(profile, { recursive: true });
+    app.setPath('userData', profile);
+  }
+}
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    } else {
-      mainWindow?.show();
-    }
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showMainWindow);
+  app.whenReady().then(() => {
+    ensureWin32Helper();
+    createWindow();
+    createTray();
+
+    screen.on('display-metrics-changed', adaptWindowToDisplayChange);
+    screen.on('display-added', adaptWindowToDisplayChange);
+    screen.on('display-removed', adaptWindowToDisplayChange);
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      } else {
+        showMainWindow();
+      }
+    });
   });
-});
+}
 
 app.on('before-quit', () => {
   isQuitting = true;

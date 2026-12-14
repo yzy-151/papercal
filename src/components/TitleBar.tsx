@@ -13,21 +13,28 @@ import {
   BookHeart,
   Lock,
   Unlock,
-  Pin,
   Layers,
+  AppWindow,
   Droplets,
+  RotateCcw,
 } from 'lucide-react';
 import { MainTab, ThemeMode, WindowLayerMode, WindowState } from '../types';
+import { RECOMMENDED_CONTENT_OPACITY, RECOMMENDED_UI_OPACITY } from '../utils/storage';
 
 interface TitleBarProps {
   windowState: WindowState;
   theme: ThemeMode;
+  uiOpacity: number;
+  contentOpacity: number;
   onToggleTheme: () => void;
-  onChangeOpacity: (val: number) => void;
+  onChangeUiOpacity: (val: number) => void;
+  onChangeContentOpacity: (val: number) => void;
+  onResetOpacity: () => void;
   onToggleLock: () => void;
   onCycleLayerMode: () => void;
   mainTab?: MainTab;
   onSelectMainTab?: (tab: MainTab) => void;
+  calendarToolbarRef?: React.Ref<HTMLDivElement>;
   onToggleWidgetMode: () => void;
   onOpenSettings?: () => void;
   compact?: boolean;
@@ -36,18 +43,22 @@ interface TitleBarProps {
 const LAYER_LABELS: Record<WindowLayerMode, string> = {
   desktop: '贴合桌面',
   normal: '普通窗口',
-  top: '窗口置顶',
 };
 
 export const TitleBar: React.FC<TitleBarProps> = ({
   windowState,
   theme,
+  uiOpacity,
+  contentOpacity,
   onToggleTheme,
-  onChangeOpacity,
+  onChangeUiOpacity,
+  onChangeContentOpacity,
+  onResetOpacity,
   onToggleLock,
   onCycleLayerMode,
   mainTab,
   onSelectMainTab,
+  calendarToolbarRef,
   onToggleWidgetMode,
   onOpenSettings,
   compact = false,
@@ -71,10 +82,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     <header
       className={`${
         windowState.locked ? '' : 'app-drag'
-      } h-9 px-2.5 flex items-center justify-between border-b border-[var(--paper-border)] bg-[var(--paper-bar)] shrink-0 select-none transition-colors`}
+      } h-9 px-2.5 flex items-center justify-between border-b border-[var(--paper-border)] bg-[var(--paper-bar)] shrink-0 select-none transition-colors ${calendarToolbarRef ? 'gap-1 min-[1000px]:gap-2' : ''}`}
     >
       {/* Left: Logo #2 + Brand "日记日" + Top Tabs */}
-      <div className="flex items-center gap-2.5">
+      <div className="flex shrink-0 items-center gap-2.5">
         <div className="flex items-center gap-1.5">
           <div
             className="w-5.5 h-5.5 rounded-lg flex items-center justify-center shadow-2xs"
@@ -98,10 +109,18 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                 strokeLinecap="round"
               />
               <circle cx="26.5" cy="13.5" r="5.2" fill="url(#brandLogoGrad)" />
-              <rect x="14.5" y="19.5" width="9.5" height="2.6" rx="1.3" fill="url(#brandLogoGrad)" opacity="0.78" />
+              <rect
+                x="14.5"
+                y="19.5"
+                width="9.5"
+                height="2.6"
+                rx="1.3"
+                fill="url(#brandLogoGrad)"
+                opacity="0.78"
+              />
             </svg>
           </div>
-          <span className="text-[12.5px] font-semibold tracking-wider text-[var(--ink-primary)]">
+          <span className={`text-[12.5px] font-semibold tracking-wider text-[var(--ink-primary)] ${calendarToolbarRef ? 'hidden min-[730px]:inline' : ''}`}>
             日记日
           </span>
         </div>
@@ -124,7 +143,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               return (
                 <button
                   key={tab.id}
+                  type="button"
                   onClick={() => onSelectMainTab(tab.id)}
+                  aria-label={tab.label}
+                  aria-pressed={active}
+                  title={tab.label}
                   className={`px-2 py-0.5 rounded-md text-[11.5px] font-medium flex items-center gap-1 transition-all duration-200 cursor-pointer ${
                     active
                       ? 'bg-[var(--paper-card)] text-[var(--accent)] shadow-2xs'
@@ -132,7 +155,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
                   }`}
                 >
                   <Icon className="w-3 h-3" />
-                  <span>{tab.label}</span>
+                  <span className={calendarToolbarRef ? 'hidden min-[880px]:inline' : undefined}>{tab.label}</span>
                 </button>
               );
             })}
@@ -140,13 +163,17 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         )}
       </div>
 
-      {/* Right: High-frequency controls (Opacity, Layer/Pin, Lock, Theme, Settings) */}
-      <div className="app-no-drag flex items-center gap-0.5">
-        {/* Opacity Slider Popover */}
+      {calendarToolbarRef && (
+        <div ref={calendarToolbarRef} className="flex min-w-0 flex-1 items-center justify-center" />
+      )}
+
+      {/* Right: High-frequency controls */}
+      <div className="app-no-drag flex shrink-0 items-center gap-0.5">
+        {/* Dual-Channel Opacity Popover (100% Opaque Solid Surface) */}
         <div className="relative" ref={opacityRef}>
           <button
             onClick={() => setShowOpacity((v) => !v)}
-            title={`透明度 ${Math.round(windowState.opacity * 100)}%`}
+            title={`UI ${Math.round(uiOpacity * 100)}% · 文字 ${Math.round(contentOpacity * 100)}%`}
             className={`h-6.5 px-1.5 rounded-md flex items-center gap-1 text-[11px] font-numeral transition-colors cursor-pointer ${
               showOpacity
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
@@ -154,56 +181,74 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             }`}
           >
             <Droplets className="w-3 h-3" />
-            <span>{Math.round(windowState.opacity * 100)}%</span>
+            <span className={calendarToolbarRef ? 'hidden min-[1060px]:inline' : undefined}>{Math.round(uiOpacity * 100)}%</span>
           </button>
 
           {showOpacity && (
-            <div className="anim-popover absolute right-0 top-8 z-50 w-48 rounded-2xl glass-modal p-3 space-y-2">
+            <div className="anim-popover absolute right-0 top-8 z-50 w-56 rounded-2xl glass-modal p-3.5 space-y-3">
               <div className="flex items-center justify-between text-[11.5px]">
-                <span className="text-[var(--ink-secondary)]">透明度</span>
-                <span className="font-semibold font-numeral text-[var(--accent)]">
-                  {Math.round(windowState.opacity * 100)}%
-                </span>
+                <span className="font-semibold text-[var(--ink-primary)]">透明度调节</span>
+                <button
+                  onClick={onResetOpacity}
+                  title={`恢复推荐值（UI ${Math.round(RECOMMENDED_UI_OPACITY * 100)}% · 文字 ${Math.round(RECOMMENDED_CONTENT_OPACITY * 100)}%）`}
+                  className="flex items-center gap-1 text-[10.5px] text-[var(--accent)] hover:underline cursor-pointer"
+                >
+                  <RotateCcw className="w-2.5 h-2.5" />
+                  <span>默认推荐</span>
+                </button>
               </div>
-              <input
-                type="range"
-                min={25}
-                max={100}
-                value={Math.round(windowState.opacity * 100)}
-                onChange={(e) => onChangeOpacity(Number(e.target.value) / 100)}
-                className="paper-slider w-full"
-              />
-              <div className="flex justify-between text-[10.5px] text-[var(--ink-muted)]">
-                {[0.5, 0.78, 0.95].map((v) => (
-                  <button
-                    key={v}
-                    onClick={() => onChangeOpacity(v)}
-                    className="hover:text-[var(--accent)] font-numeral cursor-pointer"
-                  >
-                    {Math.round(v * 100)}%
-                  </button>
-                ))}
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--ink-secondary)]">UI 背景</span>
+                  <span className="font-semibold font-numeral text-[var(--accent)]">
+                    {Math.round(uiOpacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={95}
+                  value={Math.round(uiOpacity * 100)}
+                  onChange={(e) => onChangeUiOpacity(Number(e.target.value) / 100)}
+                  className="paper-slider w-full"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--ink-secondary)]">文字内容</span>
+                  <span className="font-semibold font-numeral text-[var(--accent)]">
+                    {Math.round(contentOpacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={95}
+                  value={Math.round(contentOpacity * 100)}
+                  onChange={(e) => onChangeContentOpacity(Number(e.target.value) / 100)}
+                  className="paper-slider w-full"
+                />
               </div>
             </div>
           )}
         </div>
 
-        {/* Window Layer Mode Cycle (Desktop Embed / Normal / Top) */}
+        {/* Two-mode Window Layer Toggle: 贴合桌面 <-> 普通窗口 */}
         <button
           onClick={onCycleLayerMode}
-          title={`当前：${LAYER_LABELS[windowState.layerMode]}（点击切换：贴合桌面 / 普通 / 置顶）`}
-          className={`h-6.5 px-1.5 rounded-md flex items-center gap-1 text-[11px] transition-colors cursor-pointer ${
-            windowState.layerMode === 'top'
-              ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-              : 'text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] hover:text-[var(--ink-primary)]'
-          }`}
+          title={`当前：${LAYER_LABELS[windowState.layerMode]}（点击切换）`}
+          className="h-6.5 px-1.5 rounded-md flex items-center gap-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
         >
-          {windowState.layerMode === 'top' ? (
-            <Pin className="w-3 h-3" />
+          {windowState.layerMode === 'desktop' ? (
+            <Layers className="w-3 h-3 text-[var(--accent)]" />
           ) : (
-            <Layers className="w-3 h-3" />
+            <AppWindow className="w-3 h-3" />
           )}
-          {!compact && <span className="hidden sm:inline">{LAYER_LABELS[windowState.layerMode]}</span>}
+          {!compact && (
+            <span className={calendarToolbarRef ? 'hidden min-[1060px]:inline' : 'hidden sm:inline'}>{LAYER_LABELS[windowState.layerMode]}</span>
+          )}
         </button>
 
         {/* Lock Position & Size */}
@@ -266,7 +311,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               <button
                 onClick={() => window.paperCalAPI?.toggleMaximize()}
                 title="最大化"
-                className="h-6.5 w-6 rounded-md flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
+                className={`h-6.5 w-6 rounded-md flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer ${calendarToolbarRef ? 'max-[729px]:hidden' : ''}`}
               >
                 <Square className="w-2.5 h-2.5" />
               </button>

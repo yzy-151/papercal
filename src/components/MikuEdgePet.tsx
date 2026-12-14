@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, RefObject } from 'react';
 import { ChevronDown, MessageCircle, Play } from 'lucide-react';
+import { CALENDAR_ASSISTANT_NAME } from '../utils/llm';
 import { MikuSprite } from './MikuSprite';
 import { animationDuration, pokeAnimations } from './mikuAnimations';
 import type { PetAnimation } from './mikuAnimations';
 import { bottomNear, floorHome, nearestLap, verticalEdge } from './mikuPerimeter';
 import type { Edge, Point } from './mikuPerimeter';
 import { useMikuRail } from './useMikuRail';
+import { useMikuGaze } from './useMikuGaze';
 import './MikuEdgePet.css';
 
 const resting: Record<Edge, PetAnimation> = { bottom: 'rest', top: 'hang', right: 'wallHold', left: 'wallHold' };
@@ -52,39 +54,45 @@ export function MikuEdgePet({
   const actionReplay = useRef(0);
   const lastLanding = useRef(0);
   const swallowClick = useRef(false);
-  const attentiveTimer = useRef(0);
   const introPlayed = useRef(false);
   const [dragging, setDragging] = useState(false);
   const [focusVisible, setFocusVisible] = useState(false);
   const [idle, setIdle] = useState<PetAnimation | null>(null);
   const [idleCycle, setIdleCycle] = useState(0);
   const [joint, setJoint] = useState<'left' | 'right'>('right');
-  const [attentive, setAttentive] = useState(false);
   const [intro, setIntro] = useState<'peek' | 'entering' | 'ready'>(() => reducedMotion() ? 'ready' : 'peek');
   const [departure, setDeparture] = useState<'ready' | 'routing' | 'leaving'>('ready');
   const [roofStage, setRoofStage] = useState<'catch' | 'sway' | null>(null);
   const [landed, setLanded] = useState(false);
-  const [poke, setPoke] = useState<{ animation: PetAnimation; replay: number; seenReaction: number } | null>(null);
+  const [poke, setPoke] = useState<{ animation: PetAnimation; replay: number; seenReaction: number; keepAwake: boolean } | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const [nextShow, setNextShow] = useState<Show | null>(null);
   const showTrigger = useRef<HTMLButtonElement>(null);
   const showOptions = useRef<HTMLDivElement>(null);
   const visibility = exiting ? (departure === 'leaving' ? 'leaving' : 'routing') : intro;
-  const engaged = focusVisible || chatOpen || dragging || travel === 'drag' || travel === 'walk'
-    || poke !== null || reaction > 0 || showMenu || nextShow !== null || visibility !== 'ready'
-    || roofStage !== null;
-  const falling = motion === 'roofFall' || motion === 'wallFall';
+  const falling = travel === 'fall';
+  const takingStep = travel !== null && !falling && !motion;
   const recovering = landed || lastLanding.current !== landing;
   const celebrating = reaction > 0 && poke?.seenReaction !== reaction;
+  const floorPoke = edge === 'bottom' && poke?.keepAwake === true;
+  const { attention, eyes } = useMikuGaze(anchor, edge === 'bottom' && visibility === 'ready'
+    && !paused && !dragging && !travel && !recovering && (!poke || floorPoke) && !celebrating && !chatOpen && !showMenu, floorPoke);
+  const engaged = focusVisible || chatOpen || dragging || travel === 'drag' || travel === 'walk'
+    || poke !== null || reaction > 0 || showMenu || nextShow !== null || visibility !== 'ready'
+    || roofStage !== null || attention !== 'asleep';
 
   const quiet = engaged || paused ? null : idle;
-  const attachedReaction = edge === 'top' ? 'ropePoke' : edge === 'bottom' ? 'happy' : 'wallPoke';
+  const attachedReaction = edge === 'top' ? 'ropePoke' : edge === 'bottom' ? 'cheer' : 'wallPoke';
   let pose = quiet ?? resting[edge];
-  if (attentive && pose === 'rest') pose = 'attentive';
+  if (pose === 'rest') {
+    if (attention === 'awake' || focusVisible || chatOpen || showMenu) pose = 'alert';
+    else if (attention === 'drowsy') pose = 'drowse';
+  }
   if (recovering) pose = 'land';
   if (poke) pose = poke.animation;
   if (celebrating) pose = attachedReaction;
   if (roofStage === 'catch') pose = 'roofCatch';
+  if (takingStep) pose = resting[edge];
   if (motion) pose = motion;
   if (visibility === 'peek') pose = 'peek';
   else if (visibility === 'entering') pose = 'enter';
@@ -129,9 +137,9 @@ export function MikuEdgePet({
   }, [beginGrab, center, exiting, onHidden, paused, track, travelTo]);
 
   useEffect(() => {
-    if (!exiting || departure !== 'routing' || motion || edge !== 'bottom' || track.current.goal !== null) return;
+    if (!exiting || departure !== 'routing' || travel || edge !== 'bottom' || track.current.goal !== null) return;
     setDeparture('leaving');
-  }, [departure, edge, exiting, motion, track]);
+  }, [departure, edge, exiting, track, travel]);
 
   useEffect(() => {
     if (departure !== 'leaving') return;
@@ -139,7 +147,7 @@ export function MikuEdgePet({
     return () => window.clearTimeout(timer);
   }, [departure, onHidden]);
 
-  const roofParked = edge === 'top' && !motion && !dragging && !paused && visibility === 'ready';
+  const roofParked = edge === 'top' && !travel && !dragging && !paused && visibility === 'ready';
   useLayoutEffect(() => {
     if (!roofParked || reducedMotion()) {
       setRoofStage(null);
@@ -187,11 +195,10 @@ export function MikuEdgePet({
 
   useEffect(() => () => {
     window.clearTimeout(pokeTimer.current);
-    window.clearTimeout(attentiveTimer.current);
   }, []);
 
-  const playAction = useCallback((animation: PetAnimation) => {
-    setPoke({ animation, replay: ++actionReplay.current, seenReaction: reaction });
+  const playAction = useCallback((animation: PetAnimation, keepAwake = false) => {
+    setPoke({ animation, replay: ++actionReplay.current, seenReaction: reaction, keepAwake });
     window.clearTimeout(pokeTimer.current);
     pokeTimer.current = window.setTimeout(() => setPoke(null), animationDuration(animation) + 100);
   }, [reaction]);
@@ -278,7 +285,8 @@ export function MikuEdgePet({
   function playPoke() {
     if (track.current.drop || roofStage === 'catch' || visibility !== 'ready') return;
     beginGrab();
-    playAction(edge === 'bottom' ? pokeAnimations[pokeIndex.current++ % pokeAnimations.length] : attachedReaction);
+    if (edge === 'bottom') playAction(pokeAnimations[pokeIndex.current++ % pokeAnimations.length], true);
+    else playAction(attachedReaction);
   }
 
   function chooseShow(animation: Show) {
@@ -298,6 +306,7 @@ export function MikuEdgePet({
       data-motion={motion ?? 'none'}
       data-dragging={dragging}
       data-mirror={mirror}
+      data-rail-mirror={mirrored}
       data-locomotion={alongRail}
       data-falling={falling}
       data-rope={onRope}
@@ -316,7 +325,7 @@ export function MikuEdgePet({
         </div>
       )}
       <div className="miku-edge-figure">
-        <MikuSprite animation={pose} replay={replay} paused={paused} gait={gait} />
+        <MikuSprite animation={pose} replay={replay} paused={paused} gait={gait} eyes={eyes} />
       </div>
       {pending > 0 && !chatOpen && edge === 'bottom' && visibility === 'ready' && !motion && (
         <span className="miku-edge-count" aria-hidden="true">{pending > 99 ? '99+' : pending}</span>
@@ -329,12 +338,6 @@ export function MikuEdgePet({
         title="单击戳一下，双击聊天，右击选表演。沿四条边拖动，反向拖动触发太空步"
         onFocus={(event) => setFocusVisible(event.currentTarget.matches(':focus-visible'))}
         onBlur={() => setFocusVisible(false)}
-        onPointerEnter={(event) => {
-          if (event.pointerType !== 'mouse' || reducedMotion() || pose !== 'rest') return;
-          setAttentive(true);
-          window.clearTimeout(attentiveTimer.current);
-          attentiveTimer.current = window.setTimeout(() => setAttentive(false), animationDuration('attentive'));
-        }}
         onPointerDown={startDrag}
         onPointerMove={dragAlongEdge}
         onPointerUp={finishDrag}
@@ -357,10 +360,10 @@ export function MikuEdgePet({
       <button
         type="button"
         className="miku-edge-chat app-no-drag"
-        aria-label="和初音聊天"
+        aria-label={`和 ${CALENDAR_ASSISTANT_NAME} 聊天`}
         aria-expanded={chatOpen}
         aria-controls={chatOpen ? 'miku-chat' : undefined}
-        title="和初音聊天"
+        title={`和 ${CALENDAR_ASSISTANT_NAME} 聊天`}
         onClick={onChat}
       >
         <MessageCircle size={14} aria-hidden="true" />

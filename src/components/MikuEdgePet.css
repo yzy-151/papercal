@@ -51,9 +51,63 @@
   pointer-events: none;
 }
 
+.miku-gaze {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.miku-eye-layer {
+  visibility: hidden;
+}
+
+.miku-edge-sprite[data-track-eyes] .miku-eye-layer {
+  visibility: visible;
+}
+
+.miku-iris {
+  transform: translate(var(--miku-gaze-x, 0px), var(--miku-gaze-y, 0px));
+  transition: transform 95ms ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .miku-edge[data-pose="rest"] .miku-edge-figure {
+    animation: miku-breathe 4s ease-in-out infinite;
+  }
+
+  .miku-overlay[inert] .miku-edge[data-pose="rest"] .miku-edge-figure {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes miku-breathe {
+  50% { transform: translateY(-.65px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .miku-iris {
+    transition: none;
+  }
+}
+
 .miku-edge[data-locomotion="true"] {
   --pet-angle: var(--rail-angle, 0deg);
   --boot-inset: 5px;
+}
+
+.miku-edge-sprite[data-clip="roofCatch"][data-cel-position="first"] {
+  --pet-angle: var(--rail-angle, 180deg);
+  --boot-inset: 5px;
+}
+
+.miku-edge[data-rail-mirror="true"] .miku-edge-sprite[data-clip="roofCatch"][data-cel-position="first"] {
+  --pet-facing: -1;
+}
+
+.miku-edge-sprite[data-clip="walkAway"][data-cel-position="first"] {
+  --pet-facing: 1;
 }
 
 .miku-edge[data-motion]:not([data-motion="none"]) {
@@ -81,7 +135,7 @@
   opacity: 1;
 }
 
-.miku-edge:has([data-clip="roofCatch"]:is([data-frame="3"], [data-frame="4"], [data-frame="5"], [data-frame="6"], [data-frame="7"])) .miku-edge-rope {
+.miku-edge:has([data-clip="roofCatch"]:is([data-frame="3"], [data-frame="4"], [data-frame="5"], [data-frame="6"], [data-frame="7"], [data-cel-position="last"])) .miku-edge-rope {
   opacity: 1;
 }
 
@@ -97,7 +151,7 @@
   77% { transform: rotate(-1.6deg); }
 }
 
-.miku-edge[data-pose="roofCatch"] [data-frame="0"] {
+.miku-edge[data-pose="roofCatch"] [data-frame="0"]:not([data-cel-position="last"]) {
   animation: miku-roll-first 85ms ease-out both;
 }
 
@@ -137,7 +191,7 @@
   transition: opacity 160ms ease;
 }
 
-.miku-edge[data-edge="bottom"][data-motion="none"][data-visibility="ready"]:not([data-pose="happy"]) .miku-edge-ledge {
+.miku-edge[data-edge="bottom"][data-motion="none"][data-visibility="ready"]:not([data-pose="happy"], [data-pose="cheer"]) .miku-edge-ledge {
   opacity: .76;
 }
 
@@ -371,8 +425,10 @@
 }
 
 .miku-cheer-bubble {
+  pointer-events: auto;
+  cursor: pointer;
   bottom: calc(var(--miku-size) + 29px);
-  max-width: min(232px, calc(100% - 28px));
+  max-width: min(276px, calc(100% - 28px));
 }
 
 @keyframes miku-note {

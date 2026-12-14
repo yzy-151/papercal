@@ -1,8 +1,14 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Send, Sparkles, X, Loader2, Music } from 'lucide-react';
-import { DiaryEntry, LLMConfig, TaskItem } from '../types';
+import { CalendarActivityEvent, DiaryEntry, LLMConfig, TaskItem } from '../types';
 import { addDaysToKey, doesTaskOccurOnDate, getTodayKey, isTaskCompletedOnDate } from '../utils/date';
-import { callLLM } from '../utils/llm';
+import {
+  CALENDAR_ASSISTANT_GREETING,
+  CALENDAR_ASSISTANT_NAME,
+  buildCalendarContext,
+  commentOnCalendarActivity,
+  replyToCalendarAssistant,
+} from '../utils/llm';
 import { MikuEdgePet } from './MikuEdgePet';
 
 interface MikuPetProps {
@@ -10,6 +16,7 @@ interface MikuPetProps {
   diaries: Record<string, DiaryEntry>;
   llmConfig: LLMConfig;
   celebrationTrigger: number;
+  latestActivity: CalendarActivityEvent | null;
   paused: boolean;
   onQuickAddTask: (title: string, dueDate: string) => void;
   onOpenSettings: () => void;
@@ -17,22 +24,15 @@ interface MikuPetProps {
 
 interface ChatItem {
   id: string;
-  role: 'miku' | 'user';
+  role: 'assistant' | 'user';
   text: string;
 }
-
-const CHEER_LINES = [
-  '太棒啦！又完成一项，给你点赞 ♪',
-  '好厉害！照这个节奏今天一定顺顺利利 ✨',
-  '辛苦啦~ 喝口水休息一下再继续吧 ♪',
-  '完成感满满！初音为你打 call ~',
-];
 
 export const MikuPet: React.FC<MikuPetProps> = ({
   tasks,
   diaries,
   llmConfig,
-  celebrationTrigger,
+  latestActivity,
   paused,
   onQuickAddTask,
   onOpenSettings,
@@ -47,8 +47,8 @@ export const MikuPet: React.FC<MikuPetProps> = ({
   const [messages, setMessages] = useState<ChatItem[]>([
     {
       id: 'init',
-      role: 'miku',
-      text: '你好呀！我是你的日历搭档初音 ♪ 可以让我帮你总结今天、排优先级，或者直接说「明天 买咖啡」我帮你记进日历哦！',
+      role: 'assistant',
+      text: CALENDAR_ASSISTANT_GREETING,
     },
   ]);
 
@@ -57,24 +57,35 @@ export const MikuPet: React.FC<MikuPetProps> = ({
   const reopenRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const focusOnToggle = useRef(false);
-  const lastCelebration = useRef(celebrationTrigger);
+  const lastActivityId = useRef(0);
+  const activityRequestSeq = useRef(0);
   const reactionCount = useRef(0);
   const reactionTimer = useRef(0);
   const bubbleTimer = useRef(0);
+  const tasksRef = useRef(tasks);
+  const diariesRef = useRef(diaries);
+  const llmConfigRef = useRef(llmConfig);
+  const chatOpenRef = useRef(chatOpen);
+  const minimizedRef = useRef(minimized);
+  tasksRef.current = tasks;
+  diariesRef.current = diaries;
+  llmConfigRef.current = llmConfig;
+  chatOpenRef.current = chatOpen;
+  minimizedRef.current = minimized;
+
   const todayKey = getTodayKey();
 
   const todayTasks = tasks.filter((t) => doesTaskOccurOnDate(t, todayKey));
   const todayPending = todayTasks.filter((t) => !isTaskCompletedOnDate(t, todayKey));
-  const todayDone = todayTasks.length - todayPending.length;
 
-  const react = useCallback((line?: string) => {
+  const react = useCallback((line?: string, durationMs = 6500) => {
     window.clearTimeout(reactionTimer.current);
     setReaction(++reactionCount.current);
     reactionTimer.current = window.setTimeout(() => setReaction(0), 1240);
     if (line) {
       window.clearTimeout(bubbleTimer.current);
       setBubbleText(line);
-      bubbleTimer.current = window.setTimeout(() => setBubbleText(null), 3400);
+      bubbleTimer.current = window.setTimeout(() => setBubbleText(null), durationMs);
     }
   }, []);
 
@@ -84,10 +95,31 @@ export const MikuPet: React.FC<MikuPetProps> = ({
   }, []);
 
   useEffect(() => {
-    if (lastCelebration.current === celebrationTrigger) return;
-    lastCelebration.current = celebrationTrigger;
-    if (!minimized) react(CHEER_LINES[(celebrationTrigger - 1) % CHEER_LINES.length]);
-  }, [celebrationTrigger, minimized, react]);
+    if (!latestActivity || latestActivity.id === lastActivityId.current) return;
+    lastActivityId.current = latestActivity.id;
+    if (latestActivity.source === 'pet-chat' || minimizedRef.current) return;
+
+    const reqSeq = ++activityRequestSeq.current;
+    commentOnCalendarActivity(
+      llmConfigRef.current,
+      latestActivity,
+      tasksRef.current,
+      diariesRef.current,
+      getTodayKey(),
+    ).then((reply) => {
+      if (reqSeq !== activityRequestSeq.current) return;
+      if (!reply.text) return;
+      setMessages((prev) => [
+        ...prev.slice(-29),
+        { id: `roast-${latestActivity.id}`, role: 'assistant', text: reply.text },
+      ]);
+      if (!minimizedRef.current && !chatOpenRef.current) {
+        react(reply.text, 6500);
+      } else if (!minimizedRef.current) {
+        react();
+      }
+    });
+  }, [latestActivity, react]);
 
   useEffect(() => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -118,7 +150,7 @@ export const MikuPet: React.FC<MikuPetProps> = ({
     avatarRef.current?.focus({ preventScroll: true });
   }
 
-  function handleChatMiku() {
+  function toggleChat() {
     if (chatOpen) {
       closeChat();
       return;
@@ -139,6 +171,7 @@ export const MikuPet: React.FC<MikuPetProps> = ({
   const tryParseQuickAdd = (text: string): { dateKey: string; title: string } | null => {
     const cleaned = text.trim();
     const explicit = cleaned.match(/^(?:添加|记一下|记一条|新增|提醒我)[：:\s]*(.+)$/);
+    if (!explicit && /[？?][！!。]*$/.test(cleaned)) return null;
     let body = explicit ? explicit[1].trim() : cleaned;
 
     let targetDate: string | null = null;
@@ -159,6 +192,9 @@ export const MikuPet: React.FC<MikuPetProps> = ({
       }
     }
 
+    if (!explicit && targetDate && /^(?:有什么|还有什么|有没有|有哪些|有几项|什么安排|是?几号|星期几|周几|怎么|如何)/.test(body)) {
+      return null;
+    }
     if ((explicit || targetDate) && body.length > 0) {
       return { dateKey: targetDate || todayKey, title: body };
     }
@@ -177,62 +213,51 @@ export const MikuPet: React.FC<MikuPetProps> = ({
     const parsedAdd = tryParseQuickAdd(trimmed);
     if (parsedAdd) {
       onQuickAddTask(parsedAdd.title, parsedAdd.dateKey);
-      react();
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `m-${Date.now()}`,
-          role: 'miku',
-          text: `好哒！已经帮你把「${parsedAdd.title}」记到 ${parsedAdd.dateKey} 的日历里啦 ♪`,
-        },
-      ]);
-      return;
-    }
-
-    // Local smart fallback if LLM is not configured
-    const hasLLM = Boolean(llmConfig.baseUrl.trim() && llmConfig.model.trim());
-    if (!hasLLM) {
-      let localReply = `今天共 ${todayTasks.length} 项安排，已完成 ${todayDone} 项，还剩 ${todayPending.length} 项待办。`;
-      if (todayPending.length > 0) {
-        localReply += `\n待办清单：\n${todayPending
-          .slice(0, 5)
-          .map((t) => `• ${t.title}`)
-          .join('\n')}`;
+      setLoading(true);
+      try {
+        const roast = await commentOnCalendarActivity(
+          llmConfig,
+          {
+            id: Date.now(),
+            kind: 'add',
+            title: parsedAdd.title,
+            dateKey: parsedAdd.dateKey,
+            source: 'pet-chat',
+          },
+          tasks,
+          diaries,
+          todayKey,
+        );
+        react();
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `m-${Date.now()}`,
+            role: 'assistant',
+            text: `已记到 ${parsedAdd.dateKey}～ ${roast.text}`,
+          },
+        ]);
+      } finally {
+        setLoading(false);
       }
-      localReply += '\n（在设置里配置好 LLM 后，我就能和你深度 AI 对话啦 ♪）';
-      setMessages((prev) => [...prev, { id: `m-${Date.now()}`, role: 'miku', text: localReply }]);
       return;
     }
 
     setLoading(true);
     try {
-      const taskSummary = todayTasks
-        .map((t) => `- [${isTaskCompletedOnDate(t, todayKey) ? '已完成' : '未完成'}] ${t.title}`)
-        .join('\n');
-      const todayDiary = diaries[todayKey];
-      const diarySnippet = todayDiary?.rawContent?.slice(0, 200) || '';
-
-      const reply = await callLLM(llmConfig, [
-        {
-          role: 'system',
-          content: `你是内嵌在桌面日历右下角的初音未来（Hatsune Miku）AI 小桌宠。说话元气、温柔、简洁可爱（偶尔带 ♪），字数控制在 120 字以内。你了解用户今天的日历情况：\n今天日期：${todayKey}\n今日待办：\n${
-            taskSummary || '暂无'
-          }\n今日日记片段：${diarySnippet || '暂无'}`,
-        },
-        { role: 'user', content: trimmed },
-      ]);
-      setMessages((prev) => [...prev, { id: `m-${Date.now()}`, role: 'miku', text: reply }]);
-      react();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const calendarContext = buildCalendarContext(tasks, diaries, todayKey);
+      const conversation = [...messages.slice(-7), userMsg].map(({ role, text }) => ({ role, content: text }));
+      const reply = await replyToCalendarAssistant(
+        llmConfig,
+        conversation,
+        calendarContext,
+        Math.floor(messages.length / 2),
+      );
       setMessages((prev) => [
         ...prev,
-        {
-          id: `m-${Date.now()}`,
-          role: 'miku',
-          text: `哎呀，AI 连接有点小问题：${msg}（点设置可以检查 LLM 配置哦）`,
-        },
+        { id: `m-${Date.now()}`, role: 'assistant', text: reply.text },
       ]);
+      if (reply.connected) react();
     } finally {
       setLoading(false);
     }
@@ -268,7 +293,7 @@ export const MikuPet: React.FC<MikuPetProps> = ({
           exiting={exiting}
           pending={todayPending.length}
           reaction={reaction}
-          onChat={handleChatMiku}
+          onChat={toggleChat}
           onTuck={() => toggleTuck(true)}
           onHidden={hide}
           onRevealed={reveal}
@@ -277,7 +302,7 @@ export const MikuPet: React.FC<MikuPetProps> = ({
       {chatOpen && (
         <section
           id="miku-chat"
-          aria-label="初音聊天"
+          aria-label={`${CALENDAR_ASSISTANT_NAME} 聊天`}
           className="miku-chat anim-modal rounded-2xl glass-modal overflow-hidden flex flex-col"
         >
           {/* Chat Header */}
@@ -285,7 +310,7 @@ export const MikuPet: React.FC<MikuPetProps> = ({
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-[#38D3BD]" aria-hidden="true" />
               <span className="text-[12px] font-semibold text-[var(--ink-primary)]">
-                初音 · 日历助手
+                {CALENDAR_ASSISTANT_NAME}
               </span>
             </div>
             <div className="flex items-center gap-1">
@@ -299,7 +324,7 @@ export const MikuPet: React.FC<MikuPetProps> = ({
               </button>
               <button
                 onClick={closeChat}
-                aria-label="关闭初音聊天"
+                aria-label={`关闭 ${CALENDAR_ASSISTANT_NAME} 聊天`}
                 className="w-5.5 h-5.5 rounded-md flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -328,7 +353,7 @@ export const MikuPet: React.FC<MikuPetProps> = ({
             {loading && (
               <div className="flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)] px-1">
                 <Loader2 className="w-3 h-3 animate-spin text-[var(--accent)]" />
-                <span>初音正在思考...</span>
+                <span>{CALENDAR_ASSISTANT_NAME} 正在思考…</span>
               </div>
             )}
             <div ref={chatEndRef} />
@@ -337,9 +362,9 @@ export const MikuPet: React.FC<MikuPetProps> = ({
           {/* Quick Prompt Chips */}
           <div className="px-2.5 pb-1.5 flex items-center gap-1 flex-wrap">
             {[
-              { label: '今日概览', prompt: '帮我总结一下今天的待办进度' },
+              { label: '吐槽日历', prompt: '翻翻我日历里写的东西，挑最离谱的吐槽一句' },
+              { label: '今日概览', prompt: '帮我看看今天日历里的待办进度' },
               { label: '排优先级', prompt: '帮我给今天未完成的待办排个轻重缓急' },
-              { label: '鼓励一下', prompt: '给我一点今天继续加油的元气鼓励吧' },
             ].map((chip) => (
               <button
                 key={chip.label}
@@ -362,7 +387,7 @@ export const MikuPet: React.FC<MikuPetProps> = ({
             <input
               ref={inputRef}
               type="text"
-              aria-label="给初音发消息"
+              aria-label={`给 ${CALENDAR_ASSISTANT_NAME} 发消息`}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="聊天，或输入「明天 买花」记日程..."
@@ -381,9 +406,18 @@ export const MikuPet: React.FC<MikuPetProps> = ({
       )}
 
       {bubbleText && !chatOpen && !minimized && (
-        <div role="status" className="miku-cheer-bubble anim-popover px-2.5 py-1.5 rounded-2xl rounded-br-xs glass-modal text-[11px] text-[var(--ink-primary)] leading-snug shadow-lg">
+        <button
+          type="button"
+          role="status"
+          title="点击打开聊天回怼"
+          onClick={() => {
+            setBubbleText(null);
+            setChatOpen(true);
+          }}
+          className="miku-cheer-bubble anim-popover app-no-drag text-left px-3 py-2 rounded-2xl rounded-br-xs glass-modal text-[11.5px] text-[var(--ink-primary)] leading-snug shadow-lg hover:border-[var(--accent)] transition-colors"
+        >
           {bubbleText}
-        </div>
+        </button>
       )}
     </div>
   );

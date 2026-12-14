@@ -25,50 +25,85 @@ export const cellSize = 192;
 export const atlasColumns = 4;
 
 const allFrames = [0, 1, 2, 3, 4, 5, 6, 7];
-const reactionFrames = [0, 1, 2, 3, 4, 5, 6, 7];
+const floorStill = [quiet, 2] as const;
+const floorHalf = [quiet, 4] as const;
+const floorAwake = [quiet, 0, true] as const;
+const ropeStill = [ropeExpressions, 0] as const;
+const happyHolds = [95, 110, 70, 235, 95, 75, 110, 220];
 
-function clip(url: string, frames: number[], hold: number | number[] = 120, loop = false, still = frames[0], stride = 0) {
+export interface MikuCel {
+  url: string;
+  frame: number;
+  trackEyes?: boolean;
+}
+
+type Frame = number | readonly [url: string, frame: number, trackEyes?: boolean];
+
+function clip(url: string, frames: Frame[], hold: number | number[] = 120, loop = false, still = frames[0], stride = 0) {
+  const cel = (frame: Frame): MikuCel => typeof frame === 'number'
+    ? { url, frame }
+    : { url: frame[0], frame: frame[1], trackEyes: frame[2] };
   let duration = 0;
   const beats = frames.map((frame, index) => {
     duration += typeof hold === 'number' ? hold : hold[index];
-    return { frame, end: duration };
+    return { ...cel(frame), end: duration };
   });
-  return { url, beats, duration, loop, still, stride };
+  const stillCel = cel(still);
+  const atlases = [...new Set([stillCel.url, ...beats.map((beat) => beat.url)])];
+  return { atlases, beats, duration, loop, still: stillCel, stride };
+}
+
+function floorAction(url: string, frames: Frame[], hold: number[], still = frames[0]) {
+  return clip(url, [floorStill, floorHalf, ...frames, floorHalf, floorStill],
+    [65, 70, ...hold, 80, 110], false, still);
+}
+
+function floorPoke(url: string, frames: number[], hold: number[], still: number) {
+  return clip(url, [floorAwake, ...frames, floorAwake], [70, ...hold, 165], false, still);
 }
 
 export const animations = {
-  rest: clip(quiet, [0, 1, 0, 1, 0, 4, 2, 4, 0], [2120, 820, 2100, 690, 1700, 65, 104, 68, 400], true, 0),
-  attentive: clip(quiet, [0, 4, 2, 4, 3, 0], [45, 65, 90, 65, 265, 60], false, 0),
-  bedtime: clip(bedtime, allFrames, [125, 240, 1600, 300, 2100, 850, 330, 220], false, 0),
-  land: clip(floor, [3, 4, 0], [230, 170, 200]),
-  music: clip(music, [0, 1, 2, 1, 4, 5, 6, 5], [170, 175, 360, 150, 170, 175, 360, 150], true, 2),
-  dance: clip(floor, [0, 1, 2, 1, 2, 0], [140, 450, 490, 450, 490, 180], false, 0),
-  subjectThree: clip(subject, [0, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 7],
-    [215, 125, 240, 120, 125, 240, 115, 125, 240, 120, 125, 240, 145, 375], false, 2),
-  armyDrill: clip(army, allFrames, [310, 225, 220, 115, 325, 260, 175, 450], false, 2),
-  wiggle: clip(wiggle, [0, 1, 2, 1, 4, 5, 6, 5], [150, 130, 260, 130, 150, 130, 260, 130], true, 2),
+  rest: clip(quiet, [floorStill]),
+  alert: clip(quiet, [floorStill, floorHalf, floorAwake], [55, 80, 80], false, floorAwake),
+  drowse: clip(quiet, [floorAwake, floorHalf, floorStill], [45, 105, 95], false, floorStill),
+  bedtime: floorAction(bedtime, allFrames, [125, 240, 1600, 300, 2100, 850, 330, 220]),
+  land: clip(floor, [3, 4, floorHalf, floorStill], [230, 170, 80, 120]),
+  music: floorAction(music, [0, 1, 2, 1, 4, 5, 6, 5], [170, 175, 360, 150, 170, 175, 360, 150], 2),
+  dance: clip(quiet, [floorStill, floorHalf, 0, [subject, 1], [subject, 3], [subject, 4], [subject, 7], 0, floorHalf, floorStill],
+    [130, 105, 125, 355, 200, 355, 200, 145, 110, 475], false, floorStill),
+  subjectThree: floorAction(subject, [0, 1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6, 7],
+    [215, 125, 240, 120, 125, 240, 115, 125, 240, 120, 125, 240, 145, 375], 2),
+  armyDrill: floorAction(army, allFrames, [310, 225, 220, 115, 325, 260, 175, 450], 2),
+  wiggle: floorAction(wiggle, [0, 1, 2, 1, 4, 5, 6, 5], [150, 130, 260, 130, 150, 130, 260, 130], 2),
   walk: clip(walk, allFrames, [145, 120, 95, 110, 145, 120, 95, 110], true, 1, 106),
   run: clip(run, allFrames, [85, 50, 55, 82, 85, 50, 55, 82], true, 3, 152),
   moonwalk: clip(backslide, allFrames, [140, 120, 100, 55, 140, 120, 100, 55], true, 1, 113),
   peek: clip(peek, [0, 1, 0], [130, 280, 100], false, 0),
-  enter: clip(peek, [0, 2, 4, 6, 7], [140, 150, 135, 110, 85], false, 7),
-  walkAway: clip(walk, [0, 1, 2, 3, 4, 5, 6, 7], [105, 95, 95, 105, 105, 95, 95, 105], true, 0),
+  enter: clip(peek, [0, 2, 4, 6, floorHalf, floorStill], [140, 150, 135, 95, 50, 50], false, floorStill),
+  walkAway: clip(walk, [floorStill, ...allFrames], [55, 105, 95, 95, 105, 105, 95, 95, 105]),
   wallHold: clip(wallExpressions, [0, 4, 0], [4900, 180, 1100], true, 0),
   wallPoke: clip(wallExpressions, [0, 1, 2, 3, 0], [80, 180, 310, 410, 130], false, 3),
   scout: clip(wallExpressions, [0, 4, 1, 4, 0], [180, 680, 330, 780, 240], false, 0),
   wallTired: clip(wallExpressions, [0, 4, 5, 6, 7], [170, 555, 780, 980, 1200], false, 7),
   wallFall: clip(wall, [6, 7], [155, 470], false, 7),
-  hang: clip(ropeExpressions, [0, 7, 0], [6120, 160, 900], true, 0),
-  roofCatch: clip(roofCatch, allFrames, [85, 108, 115, 138, 140, 127, 128, 169], false, 7),
+  hang: clip(ropeExpressions, [ropeStill, 7, ropeStill], [6120, 160, 900], true, ropeStill),
+  roofCatch: clip(roofCatch, [floorStill, ...allFrames, ropeStill], [55, 85, 108, 115, 138, 140, 127, 128, 120, 70], false, ropeStill),
   ropePoke: clip(ropeExpressions, [0, 1, 2, 3, 0], [80, 210, 340, 370, 130], false, 3),
   ropeTired: clip(ropeExpressions, [0, 4, 5, 6, 7], [160, 670, 710, 900, 1160], false, 7),
   roofFall: clip(rope, [6, 7], [155, 560], false, 7),
-  shy: clip(shy, reactionFrames, [100, 95, 115, 165, 330, 155, 115, 130], false, 4),
-  nervous: clip(nervous, [0, 1, 2, 3, 4, 3, 5, 6, 7], [85, 100, 160, 65, 75, 60, 205, 110, 145], false, 3),
-  happy: clip(happy, reactionFrames, [95, 110, 70, 235, 95, 75, 110, 220], false, 3),
-  cry: clip(cry, reactionFrames, [125, 120, 140, 210, 260, 150, 150, 180], false, 4),
-  sweat: clip(sweat, reactionFrames, [110, 105, 115, 220, 185, 135, 150, 145], false, 3),
-  dizzy: clip(dizzy, reactionFrames, [100, 95, 130, 115, 160, 120, 140, 220], false, 4),
+  cheer: floorAction(happy, allFrames, happyHolds, 3),
+  // Look down, lift both arms, cover the face, peek, and lower the hands.
+  shy: floorPoke(shy, allFrames, [65, 85, 105, 135, 325, 115, 115, 95], 4),
+  // Pull the shoulders in and shift between bent knees before releasing the grip.
+  nervous: floorPoke(nervous, allFrames, [65, 95, 120, 110, 100, 135, 150, 85], 3),
+  // Dip, raise the fists and one knee, then put the foot back down.
+  happy: floorPoke(happy, [0, 1, 6, 5, 6, 7], [65, 120, 120, 220, 140, 130], 5),
+  // Clench the hands, cry, wipe one eye and lower the arm.
+  cry: floorPoke(cry, allFrames, [65, 100, 105, 250, 140, 185, 155, 115], 5),
+  // Raise one hand to the forehead and wipe down before letting the arm rest.
+  sweat: floorPoke(sweat, allFrames, [80, 110, 110, 135, 240, 150, 130, 110], 4),
+  // Open the arms for balance, bend the knees, look up, and find the stance again.
+  dizzy: floorPoke(dizzy, [0, 1, 2, 3, 5, 6, 7], [85, 110, 195, 130, 200, 140, 115], 2),
 };
 
 export type PetAnimation = keyof typeof animations;
@@ -106,6 +141,6 @@ export function loadAtlas(url: string) {
 }
 
 export function preloadAtlases() {
-  const urls = new Set(Object.values(animations).map((animation) => animation.url));
+  const urls = new Set(Object.values(animations).flatMap((animation) => animation.atlases));
   void Promise.allSettled(Array.from(urls, loadAtlas));
 }

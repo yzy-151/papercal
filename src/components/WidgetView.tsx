@@ -17,8 +17,12 @@ import { TitleBar } from './TitleBar';
 interface WidgetViewProps {
   windowState: WindowState;
   theme: 'light' | 'dark';
+  uiOpacity: number;
+  contentOpacity: number;
   onToggleTheme: () => void;
-  onChangeOpacity: (val: number) => void;
+  onChangeUiOpacity: (val: number) => void;
+  onChangeContentOpacity: (val: number) => void;
+  onResetOpacity: () => void;
   onToggleLock: () => void;
   onCycleLayerMode: () => void;
   onToggleWidgetMode: () => void;
@@ -33,8 +37,12 @@ interface WidgetViewProps {
 export const WidgetView: React.FC<WidgetViewProps> = ({
   windowState,
   theme,
+  uiOpacity,
+  contentOpacity,
   onToggleTheme,
-  onChangeOpacity,
+  onChangeUiOpacity,
+  onChangeContentOpacity,
+  onResetOpacity,
   onToggleLock,
   onCycleLayerMode,
   onToggleWidgetMode,
@@ -72,8 +80,12 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
       <TitleBar
         windowState={windowState}
         theme={theme}
+        uiOpacity={uiOpacity}
+        contentOpacity={contentOpacity}
         onToggleTheme={onToggleTheme}
-        onChangeOpacity={onChangeOpacity}
+        onChangeUiOpacity={onChangeUiOpacity}
+        onChangeContentOpacity={onChangeContentOpacity}
+        onResetOpacity={onResetOpacity}
         onToggleLock={onToggleLock}
         onCycleLayerMode={onCycleLayerMode}
         onToggleWidgetMode={onToggleWidgetMode}

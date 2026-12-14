@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
   ChevronRight,
@@ -12,6 +13,7 @@ import {
   SlidersHorizontal,
   Trash2,
   X,
+  GripVertical,
 } from 'lucide-react';
 import {
   CalendarSettings,
@@ -40,6 +42,7 @@ import { getLunarInfo } from '../utils/lunar';
 import { TASK_BG_COLORS, TASK_TEXT_COLORS } from '../utils/storage';
 
 interface CalendarViewProps {
+  toolbarHost: HTMLDivElement | null;
   selectedDate: Date;
   onSelectDate: (date: Date) => void;
   viewMode: CalendarViewMode;
@@ -55,10 +58,18 @@ interface CalendarViewProps {
   onDeleteTask: (taskId: string) => void;
   onQuickAddTask: (title: string, dueDate: string, startTime?: string) => void;
   onRescheduleTask: (taskId: string, newDateKey: string, newStartTime?: string) => void;
+  onMoveDayTasks: (fromDateKey: string, toDateKey: string) => void;
   onOpenDiaryForDate: (dateKey: string) => void;
 }
 
 const HOURS = Array.from({ length: 18 }, (_, i) => i + 6);
+const VIEW_MODES: { id: CalendarViewMode; label: string }[] = [
+  { id: '2weeks', label: '两周' },
+  { id: '3weeks', label: '三周' },
+  { id: 'month', label: '整月' },
+  { id: 'week', label: '周' },
+  { id: 'day', label: '日' },
+];
 
 const FONT_CLASS_MAP: Record<TaskFontFamily, string> = {
   sans: 'font-task-sans',
@@ -83,6 +94,7 @@ function getISOWeekNumber(d: Date): number {
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
+  toolbarHost,
   selectedDate,
   onSelectDate,
   viewMode,
@@ -98,6 +110,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onDeleteTask,
   onQuickAddTask,
   onRescheduleTask,
+  onMoveDayTasks,
   onOpenDiaryForDate,
 }) => {
   // Decoupled anchor date: clicking a day cell highlights it WITHOUT flipping pages!
@@ -106,6 +119,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [pickerYear, setPickerYear] = useState(() => selectedDate.getFullYear());
 
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
+  const [draggingDayKey, setDraggingDayKey] = useState<string | null>(null);
   const [quickAddDateKey, setQuickAddDateKey] = useState<string | null>(null);
   const [quickAddText, setQuickAddText] = useState('');
   const [editingCellKey, setEditingCellKey] = useState<string | null>(null);
@@ -115,6 +130,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [dayQuickTime, setDayQuickTime] = useState('');
 
   const pickerRef = useRef<HTMLDivElement>(null);
+  const pickerButtonRef = useRef<HTMLButtonElement>(null);
+  const monthPickerId = useId();
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -158,22 +175,55 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     onSelectDate(now);
   };
 
+  const closeMonthPicker = () => {
+    setShowMonthPicker(false);
+    pickerButtonRef.current?.focus();
+  };
+
   const jumpToYearMonth = (year: number, monthIndex: number) => {
     const target = new Date(year, monthIndex, 1);
     setViewAnchorDate(target);
     onSelectDate(target);
-    setShowMonthPicker(false);
+    closeMonthPicker();
   };
 
   const handleDragStart = (e: React.DragEvent, taskId: string) => {
-    e.dataTransfer.setData('text/plain', taskId);
+    e.stopPropagation();
+    setDraggingTaskId(taskId);
+    setDraggingDayKey(null);
+    e.dataTransfer.setData('text/plain', `task:${taskId}`);
     e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDayDragStart = (e: React.DragEvent, fromDateKey: string) => {
+    e.stopPropagation();
+    setDraggingDayKey(fromDateKey);
+    setDraggingTaskId(null);
+    e.dataTransfer.setData('text/plain', `day:${fromDateKey}`);
+    e.dataTransfer.effectAllowed = 'move';
+  };
+
+  const handleDragEnd = () => {
+    setDraggingTaskId(null);
+    setDraggingDayKey(null);
+    setDragOverKey(null);
   };
 
   const handleDropOnDate = (e: React.DragEvent, dateKey: string, startTime?: string) => {
     e.preventDefault();
     setDragOverKey(null);
-    const taskId = e.dataTransfer.getData('text/plain');
+    setDraggingTaskId(null);
+    setDraggingDayKey(null);
+    const payload = e.dataTransfer.getData('text/plain');
+    if (!payload) return;
+    if (payload.startsWith('day:')) {
+      const fromKey = payload.slice(4);
+      if (fromKey && fromKey !== dateKey) {
+        onMoveDayTasks(fromKey, dateKey);
+      }
+      return;
+    }
+    const taskId = payload.startsWith('task:') ? payload.slice(5) : payload;
     if (taskId) {
       onRescheduleTask(taskId, dateKey, startTime);
     }
@@ -196,7 +246,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     setEditingCellKey(null);
   };
 
-  const anchorLunar = getLunarInfo(viewAnchorDate);
   const isGridMode = viewMode === 'month' || viewMode === '3weeks' || viewMode === '2weeks';
   const columnsMode = calendarSettings.columnsMode;
   const colsCount = columnsMode === '7days' ? 7 : 5;
@@ -230,144 +279,157 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     }
     return `${viewAnchorDate.getFullYear()}年 ${viewAnchorDate.getMonth() + 1}月${viewAnchorDate.getDate()}日`;
   })();
+  const compactHeaderTitle = headerTitle.replace(/^\d{4}年\s*/, '').replace(' – ', '–');
 
   const styleTargetTask = styleTaskId ? tasks.find((t) => t.id === styleTaskId) || null : null;
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden relative">
-      {/* Compact Header Toolbar */}
-      <div className="px-2.5 py-1.5 flex items-center justify-between gap-2 border-b border-[var(--paper-border)] bg-[var(--paper-bg)]/95 shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-0.5 bg-[var(--chip-bg)] p-0.5 rounded-lg border border-[var(--paper-border)]">
-            <button
-              onClick={() => navigate(-1)}
-              className="w-6 h-6 rounded flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-card)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-              title="上一页"
-            >
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={jumpToToday}
-              className="px-2 h-6 rounded text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--paper-card)] transition-colors cursor-pointer"
-            >
-              今天
-            </button>
-            <button
-              onClick={() => navigate(1)}
-              className="w-6 h-6 rounded flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-card)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-              title="下一页"
-            >
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          {/* Clickable Year / Month Picker Trigger */}
-          <div className="relative" ref={pickerRef}>
-            <button
-              onClick={() => {
-                setPickerYear(viewAnchorDate.getFullYear());
-                setShowMonthPicker((v) => !v);
-              }}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-[var(--paper-hover)] transition-colors cursor-pointer"
-              title="选择年份与月份"
-            >
-              <span className="text-[14px] font-semibold text-[var(--ink-primary)] font-numeral tracking-tight">
-                {headerTitle}
-              </span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-[var(--ink-muted)] transition-transform duration-200 ${
-                  showMonthPicker ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
-
-            {showMonthPicker && (
-              <div className="anim-popover absolute left-0 top-9 z-50 w-56 rounded-2xl bg-[var(--paper-card)] border border-[var(--paper-border)] shadow-2xl p-3">
-                <div className="flex items-center justify-between mb-2.5">
-                  <button
-                    onClick={() => setPickerYear((y) => y - 1)}
-                    className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                  <span className="text-[13px] font-semibold font-numeral text-[var(--ink-primary)]">
-                    {pickerYear} 年
-                  </span>
-                  <button
-                    onClick={() => setPickerYear((y) => y + 1)}
-                    className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-4 gap-1">
-                  {Array.from({ length: 12 }, (_, m) => {
-                    const isCurrent =
-                      pickerYear === viewAnchorDate.getFullYear() &&
-                      m === viewAnchorDate.getMonth();
-                    return (
-                      <button
-                        key={m}
-                        onClick={() => jumpToYearMonth(pickerYear, m)}
-                        className={`py-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
-                          isCurrent
-                            ? 'bg-[var(--accent)] text-white'
-                            : 'text-[var(--ink-primary)] hover:bg-[var(--paper-hover)]'
-                        }`}
-                      >
-                        {m + 1}月
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <span className="text-[11px] text-[var(--ink-muted)] hidden md:inline">
-            {anchorLunar.ganZhiYear} · {anchorLunar.lunarFullText}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          {/* Date Range Switcher */}
-          <div className="flex items-center p-0.5 rounded-lg bg-[var(--chip-bg)] border border-[var(--paper-border)]">
-            {(
-              [
-                { id: '2weeks', label: '两周' },
-                { id: '3weeks', label: '三周' },
-                { id: 'month', label: '整月' },
-                { id: 'week', label: '周' },
-                { id: 'day', label: '日' },
-              ] as { id: CalendarViewMode; label: string }[]
-            ).map((m) => (
+      {toolbarHost && createPortal(
+        <nav aria-label="日历导航" className="app-no-drag flex max-w-full min-w-0 items-center gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-0.5 bg-[var(--chip-bg)] p-0.5 rounded-lg border border-[var(--paper-border)]">
               <button
-                key={m.id}
-                onClick={() => onChangeViewMode(m.id)}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-all duration-200 cursor-pointer ${
-                  viewMode === m.id
+                type="button"
+                onClick={() => navigate(-1)}
+                className="w-5.5 h-5.5 rounded flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-card)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                title="上一页"
+                aria-label="上一页"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={jumpToToday}
+                className="px-1.5 h-5.5 rounded text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--paper-card)] transition-colors cursor-pointer"
+              >
+                今天
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(1)}
+                className="w-5.5 h-5.5 rounded flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-card)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                title="下一页"
+                aria-label="下一页"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Clickable Year / Month Picker Trigger */}
+            <div
+              className="relative min-w-0"
+              ref={pickerRef}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && showMonthPicker) {
+                  event.stopPropagation();
+                  closeMonthPicker();
+                }
+              }}
+            >
+              <button
+                type="button"
+                ref={pickerButtonRef}
+                onClick={() => {
+                  setPickerYear(viewAnchorDate.getFullYear());
+                  setShowMonthPicker((v) => !v);
+                }}
+                className="flex h-7 w-full min-w-0 items-center gap-1 px-1.5 rounded-lg hover:bg-[var(--paper-hover)] transition-colors cursor-pointer"
+                title="选择年份与月份"
+                aria-label={`选择年份与月份，${headerTitle}`}
+                aria-expanded={showMonthPicker}
+                aria-controls={showMonthPicker ? monthPickerId : undefined}
+              >
+                <span title={headerTitle} className="min-w-0 truncate text-[11px] min-[880px]:text-[12px] font-semibold text-[var(--ink-primary)] font-numeral tracking-tight">
+                  <span className="hidden min-[880px]:inline">{headerTitle}</span>
+                  <span className="min-[880px]:hidden">{compactHeaderTitle}</span>
+                </span>
+                <ChevronDown
+                  className={`w-3 h-3 shrink-0 text-[var(--ink-muted)] transition-transform duration-200 ${
+                    showMonthPicker ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {showMonthPicker && (
+                <div id={monthPickerId} className="anim-popover absolute left-0 top-8 z-50 w-56 rounded-2xl glass-modal p-3">
+                  <div className="flex items-center justify-between mb-2.5">
+                    <button
+                      type="button"
+                      aria-label="上一年"
+                      onClick={() => setPickerYear((y) => y - 1)}
+                      className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="text-[13px] font-semibold font-numeral text-[var(--ink-primary)]">
+                      {pickerYear} 年
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="下一年"
+                      onClick={() => setPickerYear((y) => y + 1)}
+                      className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {Array.from({ length: 12 }, (_, m) => {
+                      const isCurrent =
+                        pickerYear === viewAnchorDate.getFullYear() &&
+                        m === viewAnchorDate.getMonth();
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => jumpToYearMonth(pickerYear, m)}
+                          className={`py-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
+                            isCurrent
+                              ? 'bg-[var(--accent)] text-white'
+                              : 'text-[var(--ink-primary)] hover:bg-[var(--paper-hover)]'
+                          }`}
+                        >
+                          {m + 1}月
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+          </div>
+
+          <div className="hidden shrink-0 items-center p-0.5 rounded-lg bg-[var(--chip-bg)] border border-[var(--paper-border)] min-[1000px]:flex">
+            {VIEW_MODES.map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                aria-pressed={viewMode === mode.id}
+                onClick={() => onChangeViewMode(mode.id)}
+                className={`px-1.5 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                  viewMode === mode.id
                     ? 'bg-[var(--paper-card)] text-[var(--accent)] shadow-2xs'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                {m.label}
+                {mode.label}
               </button>
             ))}
           </div>
-
-          <button
-            onClick={() => {
-              const key = formatDateKey(selectedDate);
-              setQuickAddDateKey(key);
-              setQuickAddText('');
-            }}
-            className="h-6.5 px-2.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[11.5px] font-medium flex items-center gap-0.5 shadow-2xs transition-colors cursor-pointer"
+          <select
+            aria-label="日历视图"
+            value={viewMode}
+            onChange={(event) => onChangeViewMode(event.target.value as CalendarViewMode)}
+            className="h-6.5 shrink-0 rounded-md border border-[var(--paper-border)] bg-[var(--paper-bar)] px-1 text-[11px] text-[var(--ink-primary)] cursor-pointer min-[1000px]:hidden"
+            style={{ colorScheme: isDark ? 'dark' : 'light' }}
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>记一笔</span>
-          </button>
-        </div>
-      </div>
+            {VIEW_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
+          </select>
+        </nav>,
+        toolbarHost
+      )}
 
       {/* HIGH-DENSITY REFINED GRID (2 WEEKS / 3 WEEKS / MONTH) */}
       {isGridMode && (
@@ -401,9 +463,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               const dayTasks = tasks
                 .filter((t) => doesTaskOccurOnDate(t, key))
                 .sort((a, b) => {
-                  const aDone = isTaskCompletedOnDate(a, key) ? 1 : 0;
-                  const bDone = isTaskCompletedOnDate(b, key) ? 1 : 0;
-                  if (aDone !== bDone) return aDone - bDone;
                   if (a.startTime || b.startTime) {
                     const cmp = (a.startTime || '99:99').localeCompare(b.startTime || '99:99');
                     if (cmp !== 0) return cmp;
@@ -424,60 +483,78 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   }}
                   onDragOver={(e) => {
                     e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
                     if (dragOverKey !== key) setDragOverKey(key);
                   }}
-                  onDragLeave={() => {
-                    if (dragOverKey === key) setDragOverKey(null);
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node) && dragOverKey === key) {
+                      setDragOverKey(null);
+                    }
                   }}
                   onDrop={(e) => handleDropOnDate(e, key)}
-                  className={`group relative flex flex-col border-r border-b border-[var(--paper-border)] transition-colors overflow-hidden ${
+                  className={`group relative flex flex-col border-r border-b border-[var(--paper-border)] transition-all duration-150 overflow-hidden ${
                     columnsMode === '5days-flow' && isWeekend ? 'weekend-tint' : ''
                   } ${
+                    draggingDayKey === key ? 'opacity-55 scale-[0.99]' : ''
+                  } ${
                     isDragTarget
-                      ? 'bg-[var(--accent-soft)]'
+                      ? 'drop-target-glow z-[2]'
                       : isToday
                       ? 'z-[1]'
-                      : isSelected
-                      ? 'bg-[var(--paper-card)] ring-1 ring-inset ring-[var(--accent)]/35'
-                      : isWeekend && isCurrentMonth
+                      : !isCurrentMonth
+                      ? isDark
+                        ? 'bg-black/22 opacity-38'
+                        : 'bg-black/[0.045] opacity-42'
+                      : isWeekend
                       ? 'bg-[var(--paper-weekend)]'
-                      : isCurrentMonth
-                      ? 'bg-transparent'
-                      : 'bg-[var(--paper-other-month)] opacity-60'
+                      : 'bg-transparent'
                   }`}
                   style={
-                    isToday
+                    isToday && !isDragTarget
                       ? { background: 'var(--paper-today-bg)', boxShadow: 'var(--today-glow)' }
                       : undefined
                   }
                 >
-                  {/* Distinct Date & Weekday Header Strip */}
+                  {/* Distinct Date & Weekday Header Strip — draggable when day has tasks to move entire day */}
                   <div
+                    draggable={dayTasks.length > 0}
+                    onDragStart={(e) => dayTasks.length > 0 && handleDayDragStart(e, key)}
+                    onDragEnd={handleDragEnd}
+                    title={dayTasks.length > 0 ? '按住可拖动整日任务到其他日期' : undefined}
                     className={`px-1.5 py-1 flex items-center justify-between gap-1 shrink-0 border-b ${
+                      dayTasks.length > 0 ? 'cursor-grab active:cursor-grabbing' : ''
+                    } ${
                       isToday
-                        ? 'border-[var(--accent)]/35'
+                        ? 'border-[var(--accent)]/18'
                         : 'bg-[var(--paper-cell-header)] border-[var(--paper-border-soft)]'
                     }`}
                     style={isToday ? { background: 'var(--paper-today-header)' } : undefined}
                   >
                     <div className="flex items-center gap-1 min-w-0">
+                      {dayTasks.length > 0 && (
+                        <GripVertical className="w-2.5 h-2.5 text-[var(--ink-muted)] opacity-0 group-hover:opacity-75 -ml-0.5 shrink-0 transition-opacity" />
+                      )}
                       <span
-                        className={`font-numeral text-[12px] font-bold leading-none shrink-0 ${
-                          isToday
+                        className={`font-numeral ink-crisp text-[12px] font-bold leading-none shrink-0 ${
+                          !isCurrentMonth
+                            ? 'text-[var(--ink-muted)] font-normal'
+                            : isToday
                             ? 'text-[var(--accent)]'
                             : isWeekend
-                            ? 'text-[#C26A5E]'
+                            ? 'text-[#D6786C]'
                             : 'text-[var(--ink-primary)]'
                         }`}
                       >
-                        {day.getDate() === 1 && viewMode !== 'month'
+                        {day.getDate() === 1 && (viewMode !== 'month' || !isCurrentMonth)
                           ? `${day.getMonth() + 1}/1`
                           : day.getDate()}
                       </span>
 
                       <span
                         className={`text-[10px] leading-none shrink-0 ${
-                          isToday
+                          !isCurrentMonth
+                            ? 'text-[var(--ink-muted)]'
+                            : isToday
                             ? 'text-[var(--accent)] font-semibold'
                             : isWeekend
                             ? 'text-[#C26A5E]'
@@ -488,10 +565,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       </span>
 
                       {isToday ? (
-                        <span
-                          className="px-1.5 py-[1px] rounded-full text-[8.5px] leading-none font-semibold text-white shrink-0"
-                          style={{ background: 'var(--accent-gradient)' }}
-                        >
+                        <span className="inline-flex items-center gap-1 px-1.5 py-[1.5px] rounded-full text-[8.5px] leading-none font-medium bg-[var(--accent)]/14 text-[var(--accent)] border border-[var(--accent)]/28 shrink-0">
+                          <span className="w-1 h-1 rounded-full bg-[var(--accent)]" />
                           今日
                         </span>
                       ) : (
@@ -551,8 +626,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Cell Content Area — minimal side padding for max text width */}
-                  <div className="flex-1 overflow-y-auto px-0.5 py-0.5 space-y-0.5">
+                  {/* Cell Content Area — minimal side padding for max text width, independent content opacity */}
+                  <div
+                    className="flex-1 overflow-y-auto px-0.5 py-0.5 space-y-0.5"
+                    style={{ opacity: 'var(--content-alpha)' }}
+                  >
                     {dayTasks.map((task) => {
                       const cellTaskKey = `${task.id}::${key}`;
                       const done = isTaskCompletedOnDate(task, key);
@@ -581,31 +659,33 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       const textToken = TASK_TEXT_COLORS.find(
                         (c) => c.value === task.textColor || c.darkValue === task.textColor
                       );
-                      const textColor = done
-                        ? 'var(--ink-muted)'
-                        : textToken && textToken.value
-                        ? isDark
-                          ? textToken.darkValue
-                          : textToken.value
-                        : task.textColor && !(isDark && task.textColor === '#3A3229')
-                        ? task.textColor
-                        : 'var(--ink-primary)';
+                      const textColor =
+                        textToken && textToken.value
+                          ? isDark
+                            ? textToken.darkValue
+                            : textToken.value
+                          : task.textColor && !(isDark && task.textColor === '#3A3229')
+                          ? task.textColor
+                          : 'var(--ink-primary)';
 
                       return (
                         <div
                           key={cellTaskKey}
                           draggable={!isEditing}
                           onDragStart={(e) => handleDragStart(e, task.id)}
+                          onDragEnd={handleDragEnd}
                           onClick={(e) => e.stopPropagation()}
                           onDoubleClick={(e) => {
                             e.stopPropagation();
                             setEditingCellKey(cellTaskKey);
                             setEditingText(task.title);
                           }}
-                          className={`group/item relative rounded-[6px] px-1.5 py-[3.5px] border transition-all duration-150 cursor-text ${
+                          className={`group/item task-card-hover relative rounded-[6px] px-1.5 py-[3.5px] border transition-all duration-150 ${
+                            isEditing ? 'cursor-text' : 'cursor-grab active:cursor-grabbing'
+                          } ${draggingTaskId === task.id ? 'opacity-45 scale-[0.98]' : ''} ${
                             active
                               ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/35'
-                              : 'border-[var(--task-border)] hover:border-[var(--accent)]/40'
+                              : 'border-[var(--task-border)] hover:border-[var(--accent)]/45'
                           }`}
                           style={{
                             backgroundColor: bgColor,
@@ -691,11 +771,21 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                             <>
                               <div
                                 className={`w-full whitespace-pre-wrap break-words leading-[1.35] ${fontClass} ${
-                                  done ? 'line-through opacity-70' : ''
+                                  done ? 'opacity-90' : ''
                                 }`}
                                 style={{ fontSize: `${fontSize}px`, color: textColor }}
                               >
-                                {task.title}
+                                {done && (
+                                  <span
+                                    className="inline-flex items-center justify-center w-3.5 h-3.5 mr-1 rounded-full bg-[var(--accent)]/25 text-[var(--accent)] align-middle -mt-[2px]"
+                                    title="已完成"
+                                  >
+                                    <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                  </span>
+                                )}
+                                <span className={done ? 'line-through decoration-[var(--accent)]/60' : ''}>
+                                  {task.title}
+                                </span>
                               </div>
 
                               {/* Floating overlay hover actions */}
@@ -917,6 +1007,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {/* DAY VIEW */}
       {viewMode === 'day' && (() => {
         const key = formatDateKey(viewAnchorDate);
+        const anchorLunar = getLunarInfo(viewAnchorDate);
         const dayTasks = tasks
           .filter((t) => doesTaskOccurOnDate(t, key))
           .sort((a, b) => (a.startTime || '99:99').localeCompare(b.startTime || '99:99'));
@@ -1080,15 +1171,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         );
       })()}
 
-      {/* SINGLE GLOBAL STYLE MODAL */}
+      {/* SINGLE GLOBAL STYLE MODAL — 100% Opaque Solid Surface */}
       {styleTargetTask && (
         <div
           onClick={() => setStyleTaskId(null)}
-          className="fixed inset-0 z-50 bg-black/30 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="anim-modal w-64 rounded-2xl bg-[var(--paper-card)] border border-[var(--paper-border)] shadow-2xl p-3.5 space-y-3 text-[12px]"
+            className="anim-modal w-64 rounded-2xl glass-modal p-3.5 space-y-3 text-[12px]"
           >
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">

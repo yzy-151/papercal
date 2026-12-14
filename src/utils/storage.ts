@@ -47,11 +47,16 @@ export const DEFAULT_LLM_CONFIG: LLMConfig = {
   model: 'qwen2.5:7b',
 };
 
+export const RECOMMENDED_UI_OPACITY = 0.65;
+export const RECOMMENDED_CONTENT_OPACITY = 0.92;
+
 export const DEFAULT_CALENDAR_SETTINGS = {
   threeWeekAnchor: 'past-present-future' as const,
   columnsMode: '7days' as const,
   theme: 'dark' as const,
   showMikuPet: true,
+  uiOpacity: RECOMMENDED_UI_OPACITY,
+  contentOpacity: RECOMMENDED_CONTENT_OPACITY,
 };
 
 export function createDefaultData(): AppData {
@@ -74,42 +79,32 @@ export function createDefaultData(): AppData {
 
 export async function loadAppData(): Promise<AppData> {
   const defaults = createDefaultData();
-  try {
-    let rawData: Partial<AppData> | null = null;
-    if (window.paperCalAPI) {
-      rawData = await window.paperCalAPI.loadData();
-    } else {
-      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (raw) rawData = JSON.parse(raw);
-    }
-    if (rawData && Array.isArray(rawData.lists) && Array.isArray(rawData.tasks)) {
-      return {
-        lists: rawData.lists,
-        tasks: rawData.tasks,
-        diaries: rawData.diaries || defaults.diaries,
-        llmConfig: rawData.llmConfig || defaults.llmConfig,
-        calendarSettings: {
-          ...DEFAULT_CALENDAR_SETTINGS,
-          ...(rawData.calendarSettings || {}),
-        },
-        version: 2,
-      };
-    }
-  } catch (e) {
-    console.error('Failed to load app data:', e);
+  const rawData: Partial<AppData> | null = window.paperCalAPI
+    ? await window.paperCalAPI.loadData()
+    : JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) ?? 'null');
+  if (rawData === null) return defaults;
+  if (!rawData || !Array.isArray(rawData.lists) || !Array.isArray(rawData.tasks)) {
+    throw new Error('无法读取日记日数据');
   }
-  return defaults;
+  return {
+    lists: rawData.lists,
+    tasks: rawData.tasks,
+    diaries: rawData.diaries || defaults.diaries,
+    llmConfig: rawData.llmConfig || defaults.llmConfig,
+    calendarSettings: {
+      ...DEFAULT_CALENDAR_SETTINGS,
+      ...(rawData.calendarSettings || {}),
+    },
+    version: 2,
+  };
 }
 
 export async function saveAppData(data: AppData): Promise<void> {
-  try {
-    if (window.paperCalAPI) {
-      await window.paperCalAPI.saveData(data);
-    } else {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
-    }
-  } catch (e) {
-    console.error('Failed to save app data:', e);
+  if (window.paperCalAPI) {
+    const result = await window.paperCalAPI.saveData(data);
+    if (!result.ok) throw new Error(result.error || '无法保存日记日数据');
+  } else {
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data));
   }
 }
 

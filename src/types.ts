@@ -84,7 +84,7 @@ export type SmartFilter = 'today' | 'week' | 'all' | 'inbox' | 'completed';
 export type ThreeWeekAnchor = 'past-present-future' | 'present-future';
 export type CalendarColumnsMode = '7days' | '5days-flow' | '5days-weekdays';
 export type ThemeMode = 'light' | 'dark';
-export type WindowLayerMode = 'desktop' | 'normal' | 'top';
+export type WindowLayerMode = 'desktop' | 'normal';
 export type WallpaperId = keyof typeof wallpaperConfig.presets;
 
 export interface CalendarSettings {
@@ -92,6 +92,8 @@ export interface CalendarSettings {
   columnsMode: CalendarColumnsMode;
   theme: ThemeMode;
   showMikuPet?: boolean;
+  uiOpacity?: number;
+  contentOpacity?: number;
 }
 
 export interface WindowState {
@@ -100,6 +102,17 @@ export interface WindowState {
   opacity: number;
   widgetMode: boolean;
   locked: boolean;
+}
+
+export interface CalendarActivityEvent {
+  id: number;
+  kind: 'add' | 'edit' | 'complete' | 'uncomplete' | 'reschedule' | 'move-day' | 'delete';
+  title: string;
+  dateKey?: string | null;
+  fromDateKey?: string | null;
+  previousTitle?: string;
+  count?: number;
+  source?: 'calendar' | 'pet-chat';
 }
 
 export interface AppData {
@@ -135,6 +148,7 @@ export interface PaperCalAPI {
     apiKey: string;
     model: string;
     messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
+    timeoutMs?: number;
   }) => Promise<{ ok: boolean; content?: string; error?: string }>;
 }
 

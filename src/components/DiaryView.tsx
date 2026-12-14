@@ -31,6 +31,7 @@ interface DiaryViewProps {
   tasks: TaskItem[];
   llmConfig: LLMConfig;
   onSaveDiary: (entry: DiaryEntry) => void;
+  onFillEmptyDiaries: (date: string) => number;
   onAddImagesAutoDated: (items: { dateKey: string; image: DiaryImage }[]) => {
     added: number;
     skipped: number;
@@ -54,6 +55,7 @@ export const DiaryView: React.FC<DiaryViewProps> = ({
   tasks,
   llmConfig,
   onSaveDiary,
+  onFillEmptyDiaries,
   onAddImagesAutoDated,
   onAddExtractedTasks,
   onOpenLLMSettings,
@@ -221,6 +223,17 @@ export const DiaryView: React.FC<DiaryViewProps> = ({
               className="hidden"
             />
           </label>
+          <button
+            type="button"
+            onClick={() => {
+              const filled = onFillEmptyDiaries(dateKey);
+              showToast(filled ? `已从日历补齐 ${filled} 篇日记` : '暂无可从日历补齐的空日记');
+            }}
+            className="w-full py-1.5 px-2 rounded-lg bg-[var(--chip-bg)] border border-[var(--paper-border)] text-[var(--ink-primary)] text-[11px] font-medium flex items-center justify-center gap-1 cursor-pointer hover:bg-[var(--paper-hover)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          >
+            <Calendar aria-hidden="true" className="w-3.5 h-3.5" />
+            从日历补齐空日记
+          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
@@ -351,9 +364,9 @@ export const DiaryView: React.FC<DiaryViewProps> = ({
         {/* Status Toast */}
         {statusMsg && (
           <div className="anim-popover mx-4 mt-2.5 px-3 py-1.5 rounded-lg bg-[var(--accent-soft)] border border-[var(--accent)]/40 text-[var(--ink-primary)] text-[12px] flex items-center justify-between shrink-0">
-            <span>{statusMsg}</span>
-            <button onClick={() => setStatusMsg(null)} className="cursor-pointer opacity-70 hover:opacity-100">
-              <X className="w-3.5 h-3.5" />
+            <span role="status">{statusMsg}</span>
+            <button type="button" aria-label="关闭提示" onClick={() => setStatusMsg(null)} className="cursor-pointer opacity-70 hover:opacity-100">
+              <X aria-hidden="true" className="w-3.5 h-3.5" />
             </button>
           </div>
         )}

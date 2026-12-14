@@ -1,4 +1,5 @@
 import { DiaryEntry, TaskItem } from '../types';
+import { doesTaskOccurOnDate, formatDateKey, parseDateKey } from './date';
 import { generateId } from './storage';
 
 export interface ParsedTimelineResult {
@@ -114,6 +115,68 @@ function buildTaskFromLine(
   };
 }
 
+function formatTaskTime(task: TaskItem): string {
+  return task.startTime ? `${task.startTime}${task.endTime ? `-${task.endTime}` : ''} ` : '';
+}
+
+function isDateKey(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && formatDateKey(parseDateKey(value)) === value;
+}
+
+export function fillEmptyDiariesFromCalendar(
+  tasks: TaskItem[],
+  diaries: Record<string, DiaryEntry>,
+  selectedDate: string,
+  updatedAt: string
+): { diaries: Record<string, DiaryEntry>; filled: number } {
+  const dates = new Set([selectedDate, ...Object.keys(diaries)]);
+  const scheduled: TaskItem[] = [];
+  for (const task of tasks) {
+    if (!task.dueDate || !isDateKey(task.dueDate) || !task.title.trim()) continue;
+    scheduled.push(task);
+    dates.add(task.dueDate);
+    for (const date of task.completedDates ?? []) dates.add(date);
+  }
+
+  let next = diaries;
+  let filled = 0;
+  for (const date of dates) {
+    if (!isDateKey(date)) continue;
+    const existing = diaries[date];
+    if (existing && (existing.title.trim() || existing.rawContent.trim() || existing.refinedContent.trim() || existing.images.length)) {
+      continue;
+    }
+
+    const dayTasks = scheduled.filter((task) => doesTaskOccurOnDate(task, date));
+    if (!dayTasks.length) continue;
+    dayTasks.sort((a, b) =>
+      (a.startTime || '99:99').localeCompare(b.startTime || '99:99') ||
+      (a.createdAt || '').localeCompare(b.createdAt || '')
+    );
+
+    const titles = dayTasks.map((task) => {
+      const title = task.title.trim();
+      return title.replace(/^\d{1,3}(?:[、)）]|[.．](?!\d))\s*/, '').trim() || title;
+    });
+    const firstLine = titles[0].split(/\r?\n/)[0];
+    const title = firstLine.match(/^.*?[。！？!?]+[”’」』）】]*/)?.[0] || firstLine;
+    if (next === diaries) next = { ...diaries };
+    next[date] = {
+      ...existing,
+      date,
+      title,
+      rawContent: dayTasks.map((task, index) => `${index + 1}. ${formatTaskTime(task)}${titles[index]}`).join('\n'),
+      refinedContent: existing?.refinedContent ?? '',
+      displayMode: 'raw',
+      images: existing?.images ?? [],
+      updatedAt,
+    };
+    filled += 1;
+  }
+
+  return { diaries: next, filled };
+}
+
 /**
  * Exports tasks (and optional diary entries) into clean Timeline Markdown format.
  */
@@ -147,8 +210,7 @@ export function exportTimelineText(
     const dayTasks = byDate.get(dateKey) || [];
     for (const t of dayTasks) {
       const check = t.completed ? 'x' : ' ';
-      const timeStr = t.startTime ? `${t.startTime}${t.endTime ? `-${t.endTime}` : ''} ` : '';
-      lines.push(`- [${check}] ${timeStr}${t.title}`);
+      lines.push(`- [${check}] ${formatTaskTime(t)}${t.title}`);
     }
 
     if (includeDiaries && diaries && diaries[dateKey]) {

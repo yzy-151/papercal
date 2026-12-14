@@ -30,6 +30,7 @@ interface Drop {
 }
 
 const initialVisual: Visual = { edge: 'bottom', motion: null, travel: null, mirrored: false, landing: 0 };
+const stanceHold = 60;
 
 function approach(current: number, target: number, step: number) {
   return current + Math.max(-step, Math.min(step, target - current));
@@ -48,6 +49,7 @@ export function useMikuRail(node: RefObject<HTMLDivElement | null>, paused: bool
     projectedEdge: 'bottom' as Edge,
     frame: 0,
     now: 0,
+    moveAt: 0,
     drop: null as Drop | null,
   });
   const gait = useRef<Gait>({ phase: 0, scale: 1 });
@@ -100,6 +102,10 @@ export function useMikuRail(node: RefObject<HTMLDivElement | null>, paused: bool
     const current = track.current;
     current.frame = 0;
     const drop = current.drop;
+    if (time < (drop?.started ?? current.moveAt)) {
+      current.frame = window.requestAnimationFrame(tick);
+      return;
+    }
     if (drop) {
       const elapsed = Math.max(0.008, (time - drop.started) / 1000);
       const deltaY = 86 * elapsed + 900 * elapsed ** 2;
@@ -165,9 +171,15 @@ export function useMikuRail(node: RefObject<HTMLDivElement | null>, paused: bool
     current.goal = target;
     if (!current.frame) {
       current.now = 0;
+      const continuingDrag = kind === 'drag' && current.heading !== 0;
+      current.moveAt = continuingDrag ? 0 : performance.now() + stanceHold;
+      if (!continuingDrag) {
+        gait.current.phase = 0;
+        show({ ...visual.current, motion: null, travel: kind });
+      }
       current.frame = window.requestAnimationFrame(advance);
     }
-  }, [advance]);
+  }, [advance, show]);
 
   const letGo = useCallback(() => {
     const current = track.current;
@@ -177,11 +189,12 @@ export function useMikuRail(node: RefObject<HTMLDivElement | null>, paused: bool
     const x = Math.min(bounds.right - radius - 4, Math.max(bounds.left + radius + 4, from.x));
     const distance = projectToRail(current.rail, { x, y: bounds.bottom }, 'bottom').distance;
     current.drop = {
-      from, distance, to: pointOnRail(current.rail, distance), started: performance.now(),
+      from, distance, to: pointOnRail(current.rail, distance), started: performance.now() + stanceHold,
       motion: from.edge === 'top' ? 'roofFall' : 'wallFall',
     };
+    show({ ...visual.current, motion: null, travel: 'fall' });
     current.frame = window.requestAnimationFrame(advance);
-  }, [advance, center]);
+  }, [advance, center, show]);
 
   const beginGrab = useCallback(() => {
     halt();

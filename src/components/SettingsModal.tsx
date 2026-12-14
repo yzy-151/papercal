@@ -34,7 +34,9 @@ interface SettingsModalProps {
   onUpdateCalendarSettings: (next: CalendarSettings) => void;
   windowState: WindowState;
   onChangeLayerMode: (mode: WindowLayerMode) => void;
-  onChangeOpacity: (val: number) => void;
+  onChangeUiOpacity: (val: number) => void;
+  onChangeContentOpacity: (val: number) => void;
+  onResetOpacity: () => void;
   onToggleLock: () => void;
   onSnapToBoard: () => void;
   onSetWallpaper: (id: WallpaperId) => void;
@@ -48,7 +50,7 @@ type SettingsTab = 'display' | 'desktop' | 'ai';
 
 const LLM_PRESETS = [
   { name: 'Ollama', baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:7b' },
-  { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { name: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-flash' },
   { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
 ];
 
@@ -61,7 +63,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateCalendarSettings,
   windowState,
   onChangeLayerMode,
-  onChangeOpacity,
+  onChangeUiOpacity,
+  onChangeContentOpacity,
+  onResetOpacity,
   onToggleLock,
   onSnapToBoard,
   onSetWallpaper,
@@ -272,21 +276,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {tab === 'desktop' && (
             <div className="anim-view space-y-4">
-              {/* Window Layer */}
+              {/* Window Layer (2 modes only) */}
               <div className="flex items-center justify-between">
-                <span className="font-medium text-[var(--ink-primary)]">窗口层级</span>
-                <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[var(--chip-bg)] border border-[var(--paper-border)]">
+                <span className="font-medium text-[var(--ink-primary)]">窗口模式</span>
+                <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--chip-bg)] border border-[var(--paper-border)]">
                   {(
                     [
-                      { id: 'desktop', label: '嵌入桌面' },
+                      { id: 'desktop', label: '贴合桌面' },
                       { id: 'normal', label: '普通窗口' },
-                      { id: 'top', label: '窗口置顶' },
                     ] as { id: WindowLayerMode; label: string }[]
                   ).map((m) => (
                     <button
                       key={m.id}
                       onClick={() => onChangeLayerMode(m.id)}
-                      className={`px-2.5 py-1 rounded-md text-[12px] transition-all cursor-pointer ${
+                      className={`px-3 py-1 rounded-md text-[12px] transition-all cursor-pointer ${
                         windowState.layerMode === m.id
                           ? 'bg-[var(--paper-card)] text-[var(--accent)] font-medium shadow-2xs'
                           : 'text-[var(--ink-secondary)]'
@@ -298,22 +301,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Opacity */}
-              <div className="space-y-1.5">
+              {/* Dual-channel Opacity (10% - 95% + Recommended Default) */}
+              <div className="space-y-2.5 p-3 rounded-xl bg-[var(--chip-bg)] border border-[var(--paper-border)]">
                 <div className="flex items-center justify-between">
-                  <span className="font-medium text-[var(--ink-primary)]">透明度</span>
-                  <span className="text-[var(--accent)] font-semibold font-numeral">
-                    {Math.round(windowState.opacity * 100)}%
-                  </span>
+                  <span className="font-medium text-[var(--ink-primary)]">透明度（10%–95%）</span>
+                  <button
+                    onClick={onResetOpacity}
+                    className="text-[11px] text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    恢复默认推荐
+                  </button>
                 </div>
-                <input
-                  type="range"
-                  min={25}
-                  max={100}
-                  value={Math.round(windowState.opacity * 100)}
-                  onChange={(e) => onChangeOpacity(Number(e.target.value) / 100)}
-                  className="paper-slider w-full"
-                />
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11.5px]">
+                    <span className="text-[var(--ink-secondary)]">UI 背景</span>
+                    <span className="text-[var(--accent)] font-semibold font-numeral">
+                      {Math.round((calendarSettings.uiOpacity ?? 0.65) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={10}
+                    max={95}
+                    value={Math.round((calendarSettings.uiOpacity ?? 0.65) * 100)}
+                    onChange={(e) => onChangeUiOpacity(Number(e.target.value) / 100)}
+                    className="paper-slider w-full"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11.5px]">
+                    <span className="text-[var(--ink-secondary)]">文字内容</span>
+                    <span className="text-[var(--accent)] font-semibold font-numeral">
+                      {Math.round((calendarSettings.contentOpacity ?? 0.92) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={10}
+                    max={95}
+                    value={Math.round((calendarSettings.contentOpacity ?? 0.92) * 100)}
+                    onChange={(e) => onChangeContentOpacity(Number(e.target.value) / 100)}
+                    className="paper-slider w-full"
+                  />
+                </div>
               </div>
 
               {/* Lock & Align */}
@@ -419,7 +451,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="text"
                   value={llmDraft.model}
                   onChange={(e) => setLlmDraft({ ...llmDraft, model: e.target.value })}
-                  placeholder="qwen2.5:7b / deepseek-chat"
+                  placeholder="qwen2.5:7b / deepseek-flash"
                   className="w-full px-3 py-1.5 rounded-lg bg-[var(--paper-bg)] border border-[var(--paper-border)] focus:outline-none focus:border-[var(--accent)] text-[var(--ink-primary)]"
                 />
               </div>
