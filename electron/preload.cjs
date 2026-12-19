@@ -2,6 +2,9 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('paperCalAPI', {
   isElectron: true,
+  getLaunchSettings: () => ipcRenderer.invoke('launch:get'),
+  setLaunchAtLogin: (enabled) => ipcRenderer.invoke('launch:login', enabled),
+  createDesktopShortcut: () => ipcRenderer.invoke('launch:shortcut'),
   getWindowState: () => ipcRenderer.invoke('window:get-state'),
   minimize: () => ipcRenderer.invoke('window:minimize'),
   toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),

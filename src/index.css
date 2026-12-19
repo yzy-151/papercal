@@ -45,43 +45,134 @@
 }
 
 :root[data-theme="dark"] {
-  /* Night Theme: Obsidian Glass & Moonlight */
-  --paper-bg: rgba(16, 20, 29, var(--ui-alpha));
+  color-scheme: dark;
+  --paper-bg: rgb(10 24 36 / var(--ui-alpha));
   --paper-bg-gradient: linear-gradient(
     155deg,
-    rgba(22, 26, 37, var(--ui-alpha)) 0%,
-    rgba(14, 17, 26, var(--ui-alpha)) 55%,
-    rgba(13, 19, 27, var(--ui-alpha)) 100%
+    rgb(11 30 44 / calc(var(--ui-alpha) * 1.12)),
+    rgb(9 23 37 / var(--ui-alpha)) 53%,
+    rgb(7 18 32 / calc(var(--ui-alpha) * 1.05))
   );
-  --paper-bar: rgba(255, 255, 255, calc(var(--ui-alpha) * 0.05));
-  --paper-card: rgba(255, 255, 255, calc(var(--ui-alpha) * 0.055));
-  /* 100% OPAQUE solid modal surface for night mode */
-  --paper-modal: #171B26;
-  --paper-cell-header: rgba(255, 255, 255, calc(var(--ui-alpha) * 0.035));
-  --paper-weekend: rgba(129, 140, 248, calc(var(--ui-alpha) * 0.05));
-  --paper-other-month: rgba(0, 0, 0, calc(var(--ui-alpha) * 0.22));
-  --paper-today-bg: linear-gradient(
-    180deg,
-    rgba(94, 234, 212, 0.085) 0%,
-    rgba(94, 234, 212, 0.022) 46%,
-    transparent 100%
-  );
-  --paper-today-header: rgba(94, 234, 212, 0.065);
-  --today-glow: inset 0 0 0 1px rgba(94, 234, 212, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --paper-hover: rgba(255, 255, 255, 0.08);
-  --paper-border: rgba(255, 255, 255, 0.08);
-  --paper-border-soft: rgba(255, 255, 255, 0.05);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --paper-bar: rgb(8 24 37 / calc(var(--ui-alpha) * 0.78));
+  --paper-card: rgb(153 206 224 / calc(var(--ui-alpha) * 0.16));
+  --paper-modal: #122433;
+  --paper-cell-header: rgb(8 22 33 / calc(var(--ui-alpha) * 0.28));
+  --paper-weekend: rgb(186 155 163 / calc(var(--ui-alpha) * 0.065));
+  --paper-other-month: rgb(2 11 20 / calc(var(--ui-alpha) * 0.26));
+  --paper-today-bg: linear-gradient(175deg, rgb(72 219 194 / 0.16), rgb(46 161 157 / 0.045));
+  --paper-today-header: rgb(44 186 166 / 0.11);
+  --today-glow: inset 0 2px #78ebd3, inset 0 0 0 1px rgb(102 231 209 / 0.38);
+  --paper-hover: rgb(169 224 244 / 0.105);
+  --paper-border: rgb(183 219 236 / 0.14);
+  --paper-border-soft: rgb(170 212 231 / 0.07);
+  --glass-highlight: inset 0 1px 0 rgb(202 242 255 / 0.1);
+  --task-highlight: inset 0 1px 0 rgb(211 246 255 / 0.035);
+  --ink-primary: #edf7fa;
+  --ink-secondary: #bed0dc;
+  --ink-muted: #97acbe;
+  --accent: #78ebd3;
+  --accent-hover: #9cf4df;
+  --accent-gradient: linear-gradient(130deg, #72e4cb, #83c5fc);
+  --accent-soft: rgb(94 223 198 / 0.14);
+  --chip-bg: rgb(145 194 219 / 0.085);
+  --task-border: rgb(151 211 231 / 0.11);
+}
+
+:root[data-theme="dark"] .calendar-titlebar {
+  height: 42px;
+  background: linear-gradient(110deg, rgb(11 34 47 / var(--ui-alpha)), var(--paper-bar));
+}
+
+:root[data-theme="dark"] .calendar-titlebar button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgb(120 235 211 / 0.16);
+}
+
+:root[data-theme="dark"] .calendar-titlebar :is(div, nav) > div:has(> button[aria-pressed]),
+:root[data-theme="dark"] .calendar-titlebar div:has(> button[aria-label="上一页"]) {
+  border-color: transparent;
+  background: transparent;
+}
+
+:root[data-theme="dark"] .calendar-titlebar button[title="选择年份与月份"] .font-numeral {
+  letter-spacing: 0;
+}
+
+:root[data-theme="dark"] .calendar-day {
+  container-type: inline-size;
+}
+
+:root[data-theme="dark"] .day-heading {
+  position: relative;
+  height: 27px;
+  padding-inline: 9px 5px;
+}
+
+:root[data-theme="dark"] .day-grip {
+  position: absolute;
+  left: 1px;
+}
+
+:root[data-theme="dark"] .day-number {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+:root[data-theme="dark"] .day-weekday {
+  font-size: 10.5px;
+}
+
+:root[data-theme="dark"] [data-weekend]:not([data-today]) :is(.day-number, .day-weekday) {
+  color: #ffb6a0;
+}
+
+:root[data-theme="dark"] .today-label {
+  color: #09352f;
+  background: var(--accent);
+  font-weight: 700;
+  font-size: 9px;
+  padding: 2px 5px;
+}
+
+:root[data-theme="dark"] .today-label > span {
+  display: none;
+}
+
+:root[data-theme="dark"] .calendar-day .task-card-hover {
   --task-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --ink-primary: #F3F6FA;
-  --ink-secondary: #9AA5B8;
-  --ink-muted: #636E82;
-  --accent: #38D3BD;
-  --accent-hover: #4FE3CE;
-  --accent-gradient: linear-gradient(135deg, #2DD4BF 0%, #38BDF8 100%);
-  --accent-soft: rgba(56, 211, 189, 0.16);
-  --chip-bg: rgba(255, 255, 255, 0.07);
   --task-border: rgba(255, 255, 255, 0.10);
+  --ink-primary: #F3F6FA;
+  --accent: #38D3BD;
+}
+
+:root[data-theme="dark"] .bg-\[var\(--accent\)\].text-white {
+  color: #092924;
+}
+
+@container (max-width: 135px) {
+  :root[data-theme="dark"] .day-heading {
+    padding-inline: 5px 2px;
+  }
+
+  :root[data-theme="dark"] .day-grip {
+    display: none;
+  }
+
+  :root[data-theme="dark"] .day-heading > div {
+    gap: 2px;
+  }
+}
+
+@container (max-width: 104px) {
+  :root[data-theme="dark"] .day-weekday {
+    display: none;
+  }
+}
+
+@container (max-width: 88px) {
+  :root[data-theme="dark"] .today-label {
+    display: none;
+  }
 }
 
 * {

@@ -80,7 +80,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
 
   return (
     <header
-      className={`${
+      className={`calendar-titlebar ${
         windowState.locked ? '' : 'app-drag'
       } h-9 px-2.5 flex items-center justify-between border-b border-[var(--paper-border)] bg-[var(--paper-bar)] shrink-0 select-none transition-colors ${calendarToolbarRef ? 'gap-1 min-[1000px]:gap-2' : ''}`}
     >

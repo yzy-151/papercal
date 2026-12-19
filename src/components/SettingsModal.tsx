@@ -18,6 +18,7 @@ import {
 import {
   CalendarColumnsMode,
   CalendarSettings,
+  LaunchSettings,
   LLMConfig,
   ThemeMode,
   ThreeWeekAnchor,
@@ -75,6 +76,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenTimeline,
 }) => {
   const [tab, setTab] = useState<SettingsTab>('display');
+  const [launch, setLaunch] = useState<LaunchSettings | null>(null);
+  const [launchBusy, setLaunchBusy] = useState(false);
+  const [launchMessage, setLaunchMessage] = useState('');
   const [llmDraft, setLlmDraft] = useState<LLMConfig>(llmConfig);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -83,6 +87,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setLlmDraft(llmConfig);
     setTestResult(null);
   }, [llmConfig, open]);
+
+  useEffect(() => {
+    if (!open || tab !== 'desktop' || !window.paperCalAPI?.getLaunchSettings) return;
+    let active = true;
+    setLaunchMessage('');
+    window.paperCalAPI.getLaunchSettings().then((settings) => {
+      if (active) setLaunch(settings);
+    }).catch(() => {
+      if (active) setLaunchMessage('读取 Windows 启动设置失败，请重新打开设置。');
+    });
+    return () => { active = false; };
+  }, [open, tab]);
+
+  async function updateLaunch(action: 'login' | 'shortcut') {
+    const api = window.paperCalAPI;
+    if (!api || !launch || launchBusy) return;
+    setLaunchBusy(true);
+    setLaunchMessage('');
+    try {
+      if (action === 'shortcut') {
+        const created = await api.createDesktopShortcut();
+        setLaunchMessage(created ? '桌面快捷方式已就绪' : '创建失败，请检查桌面是否已有同名快捷方式。');
+      } else {
+        const enabled = !launch.openAtLogin;
+        const settings = await api.setLaunchAtLogin(enabled);
+        setLaunch(settings);
+        if (settings?.openAtLogin !== enabled) setLaunchMessage('请在 Windows 启动应用中检查「日记日」。');
+      }
+    } catch {
+      setLaunchMessage('Windows 未能完成更改，请重试。');
+    } finally {
+      setLaunchBusy(false);
+    }
+  }
 
   if (!open) return null;
 
@@ -108,10 +146,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="anim-modal w-full max-w-[460px] rounded-2xl glass-modal overflow-hidden flex flex-col"
+        className="anim-modal w-full max-w-[460px] max-h-full rounded-2xl glass-modal overflow-hidden flex flex-col"
       >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-[var(--paper-border)] bg-[var(--paper-bar)] flex items-center justify-between">
+        <div className="shrink-0 px-4 py-3 border-b border-[var(--paper-border)] bg-[var(--paper-bar)] flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             {(
               [
@@ -140,6 +178,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
           <button
             onClick={onClose}
+            aria-label="关闭设置"
             className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -147,7 +186,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-4 space-y-4 text-[12.5px] min-h-[290px]">
+        <div className="p-4 space-y-4 text-[12.5px] min-h-0 overflow-y-auto">
           {tab === 'display' && (
             <div className="anim-view space-y-4">
               {/* Theme */}
@@ -276,6 +315,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {tab === 'desktop' && (
             <div className="anim-view space-y-4">
+              {launch && (
+                <div className="space-y-3 border-b border-[var(--paper-border)] pb-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium">开机自启</span>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-label="开机自启"
+                      aria-checked={launch.openAtLogin}
+                      disabled={launchBusy}
+                      onClick={() => updateLaunch('login')}
+                      className="w-9 rounded-full p-0.5 bg-[var(--ink-muted)] aria-checked:bg-[var(--accent)] disabled:opacity-60 cursor-pointer"
+                    >
+                      <span className={`block size-4 rounded-full bg-white shadow-sm transition-transform ${launch.openAtLogin ? 'translate-x-4' : ''}`} />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium">快速唤出</span>
+                      {launch.shortcut ? (
+                        <kbd className="rounded-md px-2 py-0.5 text-[11px] text-[var(--accent)] bg-[var(--accent-soft)]">{launch.shortcut}</kbd>
+                      ) : (
+                        <span className="text-[11px] text-[var(--ink-secondary)]">快捷键不可用，可点击托盘图标</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={launchBusy}
+                      onClick={() => updateLaunch('shortcut')}
+                      className="shrink-0 rounded-lg px-2.5 py-1 bg-[var(--chip-bg)] border border-[var(--paper-border)] hover:border-[var(--accent)] cursor-pointer text-[12px]"
+                    >
+                      创建桌面快捷方式
+                    </button>
+                  </div>
+                </div>
+              )}
+              {launchMessage && <p role="status" className="text-[var(--ink-secondary)] text-xs">{launchMessage}</p>}
               {/* Window Layer (2 modes only) */}
               <div className="flex items-center justify-between">
                 <span className="font-medium text-[var(--ink-primary)]">窗口模式</span>

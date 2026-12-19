@@ -124,8 +124,16 @@ export interface AppData {
   version: number;
 }
 
+export interface LaunchSettings {
+  openAtLogin: boolean;
+  shortcut: string | null;
+}
+
 export interface PaperCalAPI {
   isElectron: boolean;
+  getLaunchSettings: () => Promise<LaunchSettings | null>;
+  setLaunchAtLogin: (enabled: boolean) => Promise<LaunchSettings | null>;
+  createDesktopShortcut: () => Promise<boolean>;
   getWindowState: () => Promise<WindowState>;
   minimize: () => Promise<void>;
   toggleMaximize: () => Promise<boolean>;

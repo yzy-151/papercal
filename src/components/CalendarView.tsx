@@ -475,6 +475,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               return (
                 <div
                   key={key}
+                  data-today={isToday || undefined}
+                  data-weekend={isWeekend && isCurrentMonth || undefined}
                   onClick={() => onSelectDate(day)}
                   onDoubleClick={() => {
                     onSelectDate(day);
@@ -492,7 +494,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     }
                   }}
                   onDrop={(e) => handleDropOnDate(e, key)}
-                  className={`group relative flex flex-col border-r border-b border-[var(--paper-border)] transition-all duration-150 overflow-hidden ${
+                  className={`calendar-day group relative flex flex-col border-r border-b border-[var(--paper-border)] transition-colors duration-150 overflow-hidden ${
                     columnsMode === '5days-flow' && isWeekend ? 'weekend-tint' : ''
                   } ${
                     draggingDayKey === key ? 'opacity-55 scale-[0.99]' : ''
@@ -503,7 +505,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       ? 'z-[1]'
                       : !isCurrentMonth
                       ? isDark
-                        ? 'bg-black/22 opacity-38'
+                        ? 'bg-black/20 opacity-65'
                         : 'bg-black/[0.045] opacity-42'
                       : isWeekend
                       ? 'bg-[var(--paper-weekend)]'
@@ -521,7 +523,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     onDragStart={(e) => dayTasks.length > 0 && handleDayDragStart(e, key)}
                     onDragEnd={handleDragEnd}
                     title={dayTasks.length > 0 ? '按住可拖动整日任务到其他日期' : undefined}
-                    className={`px-1.5 py-1 flex items-center justify-between gap-1 shrink-0 border-b ${
+                    className={`day-heading px-1.5 py-1 flex items-center justify-between gap-1 shrink-0 border-b ${
                       dayTasks.length > 0 ? 'cursor-grab active:cursor-grabbing' : ''
                     } ${
                       isToday
@@ -532,10 +534,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   >
                     <div className="flex items-center gap-1 min-w-0">
                       {dayTasks.length > 0 && (
-                        <GripVertical className="w-2.5 h-2.5 text-[var(--ink-muted)] opacity-0 group-hover:opacity-75 -ml-0.5 shrink-0 transition-opacity" />
+                        <GripVertical className="day-grip w-2.5 h-2.5 text-[var(--ink-muted)] opacity-0 group-hover:opacity-75 -ml-0.5 shrink-0 transition-opacity" />
                       )}
                       <span
-                        className={`font-numeral ink-crisp text-[12px] font-bold leading-none shrink-0 ${
+                        className={`day-number font-numeral ink-crisp text-[12px] font-bold leading-none shrink-0 ${
                           !isCurrentMonth
                             ? 'text-[var(--ink-muted)] font-normal'
                             : isToday
@@ -551,7 +553,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       </span>
 
                       <span
-                        className={`text-[10px] leading-none shrink-0 ${
+                        className={`day-weekday text-[10px] leading-none shrink-0 ${
                           !isCurrentMonth
                             ? 'text-[var(--ink-muted)]'
                             : isToday
@@ -565,7 +567,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       </span>
 
                       {isToday ? (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-[1.5px] rounded-full text-[8.5px] leading-none font-medium bg-[var(--accent)]/14 text-[var(--accent)] border border-[var(--accent)]/28 shrink-0">
+                        <span className="today-label inline-flex items-center gap-1 px-1.5 py-[1.5px] rounded-full text-[8.5px] leading-none font-medium bg-[var(--accent)]/14 text-[var(--accent)] border border-[var(--accent)]/28 shrink-0">
                           <span className="w-1 h-1 rounded-full bg-[var(--accent)]" />
                           今日
                         </span>

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, screen, shell, dialog, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { randomUUID } = require('node:crypto');
@@ -272,6 +272,11 @@ public class DesktopEmbed {
     IntPtr hwnd = new IntPtr(hwndVal);
     SetWindowPos(hwnd, new IntPtr(1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   }
+
+  public static void Raise(long hwndVal) {
+    DetachDesktop(hwndVal);
+    SetWindowPos(new IntPtr(hwndVal), IntPtr.Zero, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+  }
 }
 "@
 while ($null -ne ($line = [Console]::In.ReadLine())) {
@@ -281,6 +286,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     $h = [long]$parts[1]
     if ($cmd -eq 'ATTACH') { [DesktopEmbed]::AttachDesktop($h) }
     elseif ($cmd -eq 'DETACH') { [DesktopEmbed]::DetachDesktop($h) }
+    elseif ($cmd -eq 'RAISE') { [DesktopEmbed]::Raise($h) }
     elseif ($cmd -eq 'BOTTOM') { [DesktopEmbed]::PushBottom($h) }
     elseif ($cmd -eq 'FRAME') { [DesktopEmbed]::DisableNativeFrame($h) }
   }
@@ -315,7 +321,7 @@ function sendWin32Cmd(cmd) {
 }
 
 function sendWindowToDesktopBottom() {
-  if (!mainWindow || mainWindow.isDestroyed() || windowState.layerMode !== 'desktop') return;
+  if (!mainWindow || mainWindow.isDestroyed() || windowState.layerMode !== 'desktop' || temporarilyRaised) return;
   sendWin32Cmd('BOTTOM');
 }
 
@@ -398,8 +404,12 @@ function createWindow() {
   mainWindow.setOpacity(1);
 
   mainWindow.once('ready-to-show', () => {
+    // Restore the saved outer bounds once Chromium has initialized the frameless window.
+    mainWindow.setBounds(initialBounds);
     applyResponsiveZoom();
-    if (windowState.layerMode === 'desktop') {
+    if (process.argv.includes('--show') || temporarilyRaised) {
+      showMainWindow();
+    } else if (windowState.layerMode === 'desktop') {
       sendWin32Cmd('ATTACH');
       mainWindow.showInactive();
     } else {
@@ -434,13 +444,11 @@ function createWindow() {
       scheduleBottomEnforce();
     }
   });
-  mainWindow.on('blur', () => {
-    if (windowState.layerMode === 'desktop') {
-      scheduleBottomEnforce();
-    }
-  });
+  mainWindow.on('blur', returnToDesktop);
+  mainWindow.on('hide', returnToDesktop);
+  mainWindow.on('minimize', returnToDesktop);
   mainWindow.on('show', () => {
-    if (windowState.layerMode === 'desktop') {
+    if (windowState.layerMode === 'desktop' && !temporarilyRaised) {
       sendWin32Cmd('ATTACH');
       scheduleBottomEnforce();
     } else {
@@ -457,8 +465,14 @@ function createWindow() {
     }
   });
 
-  mainWindow.on('resize', persistCurrentState);
-  mainWindow.on('move', persistCurrentState);
+  // The native frame can emit resize/move during launch, even while locked.
+  // Persist user gestures only, so repeated logins don't enlarge the calendar.
+  mainWindow.on('resize', applyResponsiveZoom);
+  const saveUserBounds = () => {
+    if (!windowState.locked) persistCurrentState();
+  };
+  mainWindow.on('resized', saveUserBounds);
+  mainWindow.on('moved', saveUserBounds);
 }
 
 function persistCurrentState() {
@@ -499,21 +513,83 @@ function adaptWindowToDisplayChange() {
   }
 }
 
+const SHOW_SHORTCUT = 'Ctrl+Alt+J';
+const LOGIN_NAME = '日记日';
+let temporarilyRaised = false;
+
+function launchTarget() {
+  return {
+    path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath,
+    args: app.isPackaged ? [] : [app.getAppPath()],
+  };
+}
+
+function loginOptions() {
+  const target = launchTarget();
+  return { path: target.path, args: [...target.args, '--autostart'] };
+}
+
+function getLaunchSettings() {
+  if (process.platform !== 'win32') return null;
+  // Electron can report openAtLogin=false for a custom Windows Run value name.
+  const options = loginOptions();
+  const login = app.getLoginItemSettings(options);
+  return {
+    openAtLogin: login.launchItems.some(item =>
+      item.name === LOGIN_NAME && item.scope === 'user' && item.enabled &&
+      item.path.toLowerCase() === options.path.toLowerCase()
+    ),
+    shortcut: globalShortcut.isRegistered(SHOW_SHORTCUT) ? SHOW_SHORTCUT : null,
+  };
+}
+
+function setLaunchAtLogin(enabled) {
+  if (process.platform !== 'win32' || typeof enabled !== 'boolean') return null;
+  app.setLoginItemSettings({
+    ...loginOptions(), name: LOGIN_NAME, openAtLogin: enabled, enabled,
+  });
+  return getLaunchSettings();
+}
+
+function createDesktopShortcut() {
+  if (process.platform !== 'win32') return false;
+  const target = launchTarget();
+  const file = path.join(app.getPath('desktop'), '日记日.lnk');
+  const exists = fs.existsSync(file);
+  if (exists && shell.readShortcutLink(file).target.toLowerCase() !== target.path.toLowerCase()) {
+    return false;
+  }
+  return shell.writeShortcutLink(file, exists ? 'update' : 'create', {
+    target: target.path,
+    cwd: path.dirname(target.path),
+    args: [...target.args.map(arg => `"${arg}"`), '--show'].join(' '),
+    description: '打开日记日',
+  });
+}
+
+// Quick access temporarily releases the desktop guard without changing the saved layer.
+function returnToDesktop() {
+  if (isQuitting || windowState.layerMode !== 'desktop') return;
+  if (temporarilyRaised) {
+    temporarilyRaised = false;
+    sendWin32Cmd('ATTACH');
+  }
+  scheduleBottomEnforce();
+}
+
 function showMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
+  temporarilyRaised = windowState.layerMode === 'desktop';
   if (mainWindow.isMinimized()) mainWindow.restore();
-  if (windowState.layerMode === 'desktop') {
-    mainWindow.showInactive();
-    scheduleBottomEnforce();
-  } else {
-    mainWindow.show();
-    mainWindow.focus();
-  }
+  mainWindow.show();
+  if (temporarilyRaised) sendWin32Cmd('RAISE');
+  mainWindow.moveTop();
+  mainWindow.focus();
 }
 
 function createTray() {
   tray = new Tray(createTrayIcon());
-  tray.setToolTip('日记日');
+  tray.setToolTip(globalShortcut.isRegistered(SHOW_SHORTCUT) ? `日记日 · ${SHOW_SHORTCUT}` : '日记日');
 
   const updateTrayMenu = () => {
     const contextMenu = Menu.buildFromTemplate([
@@ -567,6 +643,7 @@ function createTray() {
 }
 
 function setLayerMode(mode) {
+  temporarilyRaised = false;
   const valid = mode === 'normal' ? 'normal' : 'desktop';
   windowState.layerMode = valid;
   windowState.alwaysOnTop = false;
@@ -689,6 +766,9 @@ if ([Wallpaper]::SystemParametersInfo(20, 0, '${imagePath.replace(/'/g, "''")}',
 }
 
 // IPC handlers
+ipcMain.handle('launch:get', getLaunchSettings);
+ipcMain.handle('launch:login', (_event, enabled) => setLaunchAtLogin(enabled));
+ipcMain.handle('launch:shortcut', createDesktopShortcut);
 ipcMain.handle('window:get-state', () => windowState);
 ipcMain.handle('window:minimize', () => mainWindow?.minimize());
 ipcMain.handle('window:toggle-maximize', () => {
@@ -830,10 +910,13 @@ if (process.platform === 'win32' && !app.commandLine.hasSwitch('user-data-dir'))
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', showMainWindow);
+  app.on('second-instance', (_event, argv) => {
+    if (!argv.includes('--autostart')) showMainWindow();
+  });
   app.whenReady().then(() => {
     ensureWin32Helper();
     createWindow();
+    if (process.platform === 'win32') globalShortcut.register(SHOW_SHORTCUT, showMainWindow);
     createTray();
 
     screen.on('display-metrics-changed', adaptWindowToDisplayChange);
@@ -849,6 +932,8 @@ if (!app.requestSingleInstanceLock()) {
     });
   });
 }
+
+app.on('will-quit', () => globalShortcut.unregisterAll());
 
 app.on('before-quit', () => {
   isQuitting = true;
