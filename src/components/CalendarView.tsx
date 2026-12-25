@@ -93,6 +93,17 @@ function getISOWeekNumber(d: Date): number {
   return Math.ceil(((date.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
 }
 
+function HolidayMark({ day }: { day: ReturnType<typeof getLunarInfo> }) {
+  if (!day.holidayType) return null;
+  const rest = day.holidayType === 'rest';
+  const label = (day.holidayName || '') + (rest ? '放假' : '调休上班');
+  return (
+    <span className="holiday-mark" data-holiday={day.holidayType} title={label} aria-label={label}>
+      {rest ? '休' : '班'}
+    </span>
+  );
+}
+
 export const CalendarView: React.FC<CalendarViewProps> = ({
   toolbarHost,
   selectedDate,
@@ -288,11 +299,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       {toolbarHost && createPortal(
         <nav aria-label="日历导航" className="app-no-drag flex max-w-full min-w-0 items-center gap-1.5">
           <div className="flex min-w-0 items-center gap-1.5">
-            <div className="flex shrink-0 items-center gap-0.5 bg-[var(--chip-bg)] p-0.5 rounded-lg border border-[var(--paper-border)]">
+            <div className="flex shrink-0 items-center gap-0.5 p-0.5">
               <button
                 type="button"
                 onClick={() => navigate(-1)}
-                className="w-5.5 h-5.5 rounded flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-card)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="w-5.5 h-5.5 rounded-[2px] flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-card)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
                 title="上一页"
                 aria-label="上一页"
               >
@@ -301,14 +312,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <button
                 type="button"
                 onClick={jumpToToday}
-                className="px-1.5 h-5.5 rounded text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--paper-card)] transition-colors cursor-pointer"
+                className="px-1.5 h-5.5 rounded-[2px] text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--paper-card)] transition-colors cursor-pointer"
               >
                 今天
               </button>
               <button
                 type="button"
                 onClick={() => navigate(1)}
-                className="w-5.5 h-5.5 rounded flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-card)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="w-5.5 h-5.5 rounded-[2px] flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-card)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
                 title="下一页"
                 aria-label="下一页"
               >
@@ -334,13 +345,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   setPickerYear(viewAnchorDate.getFullYear());
                   setShowMonthPicker((v) => !v);
                 }}
-                className="flex h-7 w-full min-w-0 items-center gap-1 px-1.5 rounded-lg hover:bg-[var(--paper-hover)] transition-colors cursor-pointer"
+                className="flex h-7 w-full min-w-0 items-center gap-1 px-1.5 rounded-[2px] hover:bg-[var(--paper-hover)] transition-colors cursor-pointer"
                 title="选择年份与月份"
                 aria-label={`选择年份与月份，${headerTitle}`}
                 aria-expanded={showMonthPicker}
                 aria-controls={showMonthPicker ? monthPickerId : undefined}
               >
-                <span title={headerTitle} className="min-w-0 truncate text-[11px] min-[880px]:text-[12px] font-semibold text-[var(--ink-primary)] font-numeral tracking-tight">
+                <span title={headerTitle} className="min-w-0 truncate text-[11px] min-[880px]:text-[12.5px] font-semibold text-[var(--ink-primary)] font-numeral tracking-tight">
                   <span className="hidden min-[880px]:inline">{headerTitle}</span>
                   <span className="min-[880px]:hidden">{compactHeaderTitle}</span>
                 </span>
@@ -352,13 +363,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               </button>
 
               {showMonthPicker && (
-                <div id={monthPickerId} className="anim-popover absolute left-0 top-8 z-50 w-56 rounded-2xl glass-modal p-3">
+                <div id={monthPickerId} className="anim-popover absolute left-0 top-8 z-50 w-56 rounded-[2px] glass-modal p-3">
                   <div className="flex items-center justify-between mb-2.5">
                     <button
                       type="button"
                       aria-label="上一年"
                       onClick={() => setPickerYear((y) => y - 1)}
-                      className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
+                      className="w-6 h-6 rounded-[2px] flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
                     >
                       <ChevronLeft className="w-3.5 h-3.5" />
                     </button>
@@ -369,7 +380,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       type="button"
                       aria-label="下一年"
                       onClick={() => setPickerYear((y) => y + 1)}
-                      className="w-6 h-6 rounded-md flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
+                      className="w-6 h-6 rounded-[2px] flex items-center justify-center text-[var(--ink-secondary)] hover:bg-[var(--paper-hover)] cursor-pointer"
                     >
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
@@ -384,7 +395,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           key={m}
                           type="button"
                           onClick={() => jumpToYearMonth(pickerYear, m)}
-                          className={`py-1.5 rounded-lg text-[12px] font-medium transition-colors cursor-pointer ${
+                          className={`py-1.5 rounded-[2px] text-[12px] font-medium transition-colors cursor-pointer ${
                             isCurrent
                               ? 'bg-[var(--accent)] text-white'
                               : 'text-[var(--ink-primary)] hover:bg-[var(--paper-hover)]'
@@ -401,16 +412,16 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
           </div>
 
-          <div className="hidden shrink-0 items-center p-0.5 rounded-lg bg-[var(--chip-bg)] border border-[var(--paper-border)] min-[1000px]:flex">
+          <div className="hidden shrink-0 items-center p-0.5 min-[1000px]:flex">
             {VIEW_MODES.map((mode) => (
               <button
                 key={mode.id}
                 type="button"
                 aria-pressed={viewMode === mode.id}
                 onClick={() => onChangeViewMode(mode.id)}
-                className={`px-1.5 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`px-1.5 py-0.5 rounded-[2px] text-[11px] font-medium transition-colors cursor-pointer ${
                   viewMode === mode.id
-                    ? 'bg-[var(--paper-card)] text-[var(--accent)] shadow-2xs'
+                    ? 'bg-[var(--paper-card)] text-[var(--accent)]'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 }`}
               >
@@ -422,7 +433,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             aria-label="日历视图"
             value={viewMode}
             onChange={(event) => onChangeViewMode(event.target.value as CalendarViewMode)}
-            className="h-6.5 shrink-0 rounded-md border border-[var(--paper-border)] bg-[var(--paper-bar)] px-1 text-[11px] text-[var(--ink-primary)] cursor-pointer min-[1000px]:hidden"
+            className="h-6.5 shrink-0 rounded-[2px] border border-[var(--paper-border)] bg-[var(--paper-bar)] px-1 text-[11px] text-[var(--ink-primary)] cursor-pointer min-[1000px]:hidden"
             style={{ colorScheme: isDark ? 'dark' : 'light' }}
           >
             {VIEW_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
@@ -431,427 +442,464 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         toolbarHost
       )}
 
-      {/* HIGH-DENSITY REFINED GRID (2 WEEKS / 3 WEEKS / MONTH) */}
-      {isGridMode && (
-        <div
-          key={`${viewMode}-${columnsMode}-${formatDateKey(viewAnchorDate)}`}
-          className="anim-view flex-1 flex flex-col overflow-hidden"
-        >
+      {/* HIGH-DENSITY ARCHITECTURAL RIGHT-ANGLE GRID (2 WEEKS / 3 WEEKS / MONTH) */}
+      {isGridMode && (() => {
+        const showWeekRail = columnsMode !== '5days-flow';
+        const weekdayLabels =
+          columnsMode === '5days-weekdays'
+            ? ['星期一', '星期二', '星期三', '星期四', '星期五']
+            : ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日'];
+        const weekRows: Date[][] = [];
+        for (let i = 0; i < gridDays.length; i += colsCount) {
+          weekRows.push(gridDays.slice(i, i + colsCount));
+        }
+        const gridColsTemplate = showWeekRail
+          ? `26px repeat(${colsCount}, minmax(0, 1fr))`
+          : `repeat(${colsCount}, minmax(0, 1fr))`;
+
+        return (
           <div
-            className="flex-1 grid min-h-0"
-            style={{
-              gridTemplateColumns: `repeat(${colsCount}, minmax(0, 1fr))`,
-              gridTemplateRows: `repeat(${rowsCount}, minmax(0, 1fr))`,
-            }}
+            key={`${viewMode}-${columnsMode}-${formatDateKey(viewAnchorDate)}`}
+            className="anim-view flex-1 flex flex-col overflow-hidden"
           >
-            {gridDays.map((day) => {
-              const key = formatDateKey(day);
-              const isCurrentMonth =
-                viewMode !== 'month' || day.getMonth() === viewAnchorDate.getMonth();
-              const isToday = key === todayKey;
-              const isSelected = isSameDay(day, selectedDate);
-              const dayOfWeek = day.getDay();
-              const isMonday = dayOfWeek === 1;
-              const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-              const weekdayShort = WEEKDAY_NAMES_SHORT[(dayOfWeek + 6) % 7];
-              const lunar = getLunarInfo(day);
-              const diary = diaries[key];
-              const hasDiary = Boolean(
-                diary && (diary.title || diary.rawContent || diary.images.length > 0)
-              );
-
-              const dayTasks = tasks
-                .filter((t) => doesTaskOccurOnDate(t, key))
-                .sort((a, b) => {
-                  if (a.startTime || b.startTime) {
-                    const cmp = (a.startTime || '99:99').localeCompare(b.startTime || '99:99');
-                    if (cmp !== 0) return cmp;
-                  }
-                  return (a.createdAt || '').localeCompare(b.createdAt || '');
-                });
-
-              const isDragTarget = dragOverKey === key;
-
-              return (
-                <div
-                  key={key}
-                  data-today={isToday || undefined}
-                  data-weekend={isWeekend && isCurrentMonth || undefined}
-                  onClick={() => onSelectDate(day)}
-                  onDoubleClick={() => {
-                    onSelectDate(day);
-                    setQuickAddDateKey(key);
-                    setQuickAddText('');
-                  }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                    if (dragOverKey !== key) setDragOverKey(key);
-                  }}
-                  onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node) && dragOverKey === key) {
-                      setDragOverKey(null);
-                    }
-                  }}
-                  onDrop={(e) => handleDropOnDate(e, key)}
-                  className={`calendar-day group relative flex flex-col border-r border-b border-[var(--paper-border)] transition-colors duration-150 overflow-hidden ${
-                    columnsMode === '5days-flow' && isWeekend ? 'weekend-tint' : ''
-                  } ${
-                    draggingDayKey === key ? 'opacity-55 scale-[0.99]' : ''
-                  } ${
-                    isDragTarget
-                      ? 'drop-target-glow z-[2]'
-                      : isToday
-                      ? 'z-[1]'
-                      : !isCurrentMonth
-                      ? isDark
-                        ? 'bg-black/20 opacity-65'
-                        : 'bg-black/[0.045] opacity-42'
-                      : isWeekend
-                      ? 'bg-[var(--paper-weekend)]'
-                      : 'bg-transparent'
-                  }`}
-                  style={
-                    isToday && !isDragTarget
-                      ? { background: 'var(--paper-today-bg)', boxShadow: 'var(--today-glow)' }
-                      : undefined
-                  }
-                >
-                  {/* Distinct Date & Weekday Header Strip — draggable when day has tasks to move entire day */}
+            {/* Dedicated Weekday Header Strip */}
+            {showWeekRail && (
+              <div
+                className="grid shrink-0 h-7 border-b border-[var(--paper-border)] bg-[var(--paper-weekday-bar)] select-none"
+                style={{ gridTemplateColumns: gridColsTemplate }}
+              >
+                <div className="border-r border-[var(--paper-border)] flex items-center justify-center text-[9.5px] font-numeral text-[var(--ink-muted)]">
+                  周
+                </div>
+                {weekdayLabels.map((label, idx) => (
                   <div
-                    draggable={dayTasks.length > 0}
-                    onDragStart={(e) => dayTasks.length > 0 && handleDayDragStart(e, key)}
-                    onDragEnd={handleDragEnd}
-                    title={dayTasks.length > 0 ? '按住可拖动整日任务到其他日期' : undefined}
-                    className={`day-heading px-1.5 py-1 flex items-center justify-between gap-1 shrink-0 border-b ${
-                      dayTasks.length > 0 ? 'cursor-grab active:cursor-grabbing' : ''
-                    } ${
-                      isToday
-                        ? 'border-[var(--accent)]/18'
-                        : 'bg-[var(--paper-cell-header)] border-[var(--paper-border-soft)]'
+                    key={label}
+                    className={`flex items-center justify-center text-[11.5px] font-medium tracking-wide border-r last:border-r-0 border-[var(--paper-border)] ${
+                      idx === 6
+                        ? 'text-[var(--ink-primary)]'
+                        : 'text-[var(--ink-secondary)]'
                     }`}
-                    style={isToday ? { background: 'var(--paper-today-header)' } : undefined}
                   >
-                    <div className="flex items-center gap-1 min-w-0">
-                      {dayTasks.length > 0 && (
-                        <GripVertical className="day-grip w-2.5 h-2.5 text-[var(--ink-muted)] opacity-0 group-hover:opacity-75 -ml-0.5 shrink-0 transition-opacity" />
-                      )}
-                      <span
-                        className={`day-number font-numeral ink-crisp text-[12px] font-bold leading-none shrink-0 ${
-                          !isCurrentMonth
-                            ? 'text-[var(--ink-muted)] font-normal'
-                            : isToday
-                            ? 'text-[var(--accent)]'
-                            : isWeekend
-                            ? 'text-[#D6786C]'
-                            : 'text-[var(--ink-primary)]'
-                        }`}
-                      >
-                        {day.getDate() === 1 && (viewMode !== 'month' || !isCurrentMonth)
-                          ? `${day.getMonth() + 1}/1`
-                          : day.getDate()}
-                      </span>
-
-                      <span
-                        className={`day-weekday text-[10px] leading-none shrink-0 ${
-                          !isCurrentMonth
-                            ? 'text-[var(--ink-muted)]'
-                            : isToday
-                            ? 'text-[var(--accent)] font-semibold'
-                            : isWeekend
-                            ? 'text-[#C26A5E]'
-                            : 'text-[var(--ink-secondary)]'
-                        }`}
-                      >
-                        周{weekdayShort}
-                      </span>
-
-                      {isToday ? (
-                        <span className="today-label inline-flex items-center gap-1 px-1.5 py-[1.5px] rounded-full text-[8.5px] leading-none font-medium bg-[var(--accent)]/14 text-[var(--accent)] border border-[var(--accent)]/28 shrink-0">
-                          <span className="w-1 h-1 rounded-full bg-[var(--accent)]" />
-                          今日
-                        </span>
-                      ) : (
-                        <span
-                          className={`text-[9.5px] leading-none truncate ${
-                            lunar.isHighlightLabel
-                              ? 'text-[var(--accent)] font-medium'
-                              : 'text-[var(--ink-muted)]'
-                          }`}
-                        >
-                          {lunar.displayLabel}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      {columnsMode === '5days-flow' && isMonday && (
-                        <span className="px-1 py-0.2 rounded text-[8.5px] font-numeral font-medium bg-[var(--accent-soft)] text-[var(--accent)]">
-                          W{getISOWeekNumber(day)}
-                        </span>
-                      )}
-                      {lunar.holidayType === 'rest' && (
-                        <span className="px-0.5 rounded text-[8.5px] font-medium bg-[#7A9A7E]/20 text-[#55825B]">
-                          休
-                        </span>
-                      )}
-                      {lunar.holidayType === 'work' && (
-                        <span className="px-0.5 rounded text-[8.5px] font-medium bg-[#C99A4E]/20 text-[#A87528]">
-                          班
-                        </span>
-                      )}
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onOpenDiaryForDate(key);
-                        }}
-                        title={hasDiary ? '当天日记' : '写日记'}
-                        className={`w-3.5 h-3.5 rounded flex items-center justify-center transition-opacity cursor-pointer ${
-                          hasDiary
-                            ? 'text-[var(--accent)] opacity-100'
-                            : 'text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 hover:text-[var(--accent)]'
-                        }`}
-                      >
-                        <BookHeart className="w-2.5 h-2.5" />
-                      </button>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setQuickAddDateKey(key);
-                          setQuickAddText('');
-                        }}
-                        title="新增"
-                        className="opacity-0 group-hover:opacity-100 w-3.5 h-3.5 rounded flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--accent)] transition-opacity cursor-pointer"
-                      >
-                        <Plus className="w-2.5 h-2.5" />
-                      </button>
-                    </div>
+                    {label}
                   </div>
+                ))}
+              </div>
+            )}
 
-                  {/* Cell Content Area — minimal side padding for max text width, independent content opacity */}
-                  <div
-                    className="flex-1 overflow-y-auto px-0.5 py-0.5 space-y-0.5"
-                    style={{ opacity: 'var(--content-alpha)' }}
-                  >
-                    {dayTasks.map((task) => {
-                      const cellTaskKey = `${task.id}::${key}`;
-                      const done = isTaskCompletedOnDate(task, key);
-                      const listColor = getListColor(task.listId);
-                      const isEditing = editingCellKey === cellTaskKey;
-                      const active = selectedTaskId === task.id;
-                      const fontClass = FONT_CLASS_MAP[task.fontFamily || 'sans'];
-                      const fontSize = task.fontSize || 11.5;
+            <div
+              className="calendar-grid flex-1 grid min-h-0"
+              style={{
+                gridTemplateColumns: gridColsTemplate,
+                gridTemplateRows: `repeat(${rowsCount}, minmax(0, 1fr))`,
+              }}
+            >
+              {weekRows.map((rowDays, rowIdx) => {
+                const weekNum = getISOWeekNumber(rowDays[0]);
+                const lastRow = rowIdx === weekRows.length - 1;
+                return (
+                  <React.Fragment key={`row-${rowIdx}-${formatDateKey(rowDays[0])}`}>
+                    {/* Left ISO Week-Number Gutter */}
+                    {showWeekRail && (
+                      <div data-last-row={lastRow || undefined} className="bg-[var(--paper-gutter)] border-r border-b border-[var(--paper-border)] flex items-center justify-center text-[10.5px] font-numeral text-[var(--ink-secondary)] select-none">
+                        {weekNum}
+                      </div>
+                    )}
 
-                      // Resolve curated glassmorphic color token for current light/dark theme
-                      const bgToken = TASK_BG_COLORS.find(
-                        (c) => c.value === task.bgColor || c.darkValue === task.bgColor
+                    {rowDays.map((day, colIdx) => {
+                      const key = formatDateKey(day);
+                      const isCurrentMonth =
+                        viewMode !== 'month' || day.getMonth() === viewAnchorDate.getMonth();
+                      const isToday = key === todayKey;
+                      const dayOfWeek = day.getDay();
+                      const isMonday = dayOfWeek === 1;
+                      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+                      const weekdayShort = WEEKDAY_NAMES_SHORT[(dayOfWeek + 6) % 7];
+                      const lunar = getLunarInfo(day);
+                      const diary = diaries[key];
+                      const hasDiary = Boolean(
+                        diary && (diary.title || diary.rawContent || diary.images.length > 0)
                       );
-                      const bgColor = bgToken
-                        ? isDark
-                          ? bgToken.darkValue || 'rgba(255,255,255,0.05)'
-                          : bgToken.value || 'rgba(15,23,42,0.035)'
-                        : task.bgColor
-                        ? isDark
-                          ? `${task.bgColor}2E`
-                          : task.bgColor
-                        : isDark
-                        ? `${listColor}24`
-                        : `${listColor}18`;
 
-                      const textToken = TASK_TEXT_COLORS.find(
-                        (c) => c.value === task.textColor || c.darkValue === task.textColor
-                      );
-                      const textColor =
-                        textToken && textToken.value
-                          ? isDark
-                            ? textToken.darkValue
-                            : textToken.value
-                          : task.textColor && !(isDark && task.textColor === '#3A3229')
-                          ? task.textColor
-                          : 'var(--ink-primary)';
+                      const dayTasks = tasks
+                        .filter((t) => doesTaskOccurOnDate(t, key))
+                        .sort((a, b) => {
+                          if (a.startTime || b.startTime) {
+                            const cmp = (a.startTime || '99:99').localeCompare(b.startTime || '99:99');
+                            if (cmp !== 0) return cmp;
+                          }
+                          return (a.createdAt || '').localeCompare(b.createdAt || '');
+                        });
+
+                      const isDragTarget = dragOverKey === key;
 
                       return (
                         <div
-                          key={cellTaskKey}
-                          draggable={!isEditing}
-                          onDragStart={(e) => handleDragStart(e, task.id)}
-                          onDragEnd={handleDragEnd}
-                          onClick={(e) => e.stopPropagation()}
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            setEditingCellKey(cellTaskKey);
-                            setEditingText(task.title);
+                          key={key}
+                          aria-current={isToday ? 'date' : undefined}
+                          data-last-row={lastRow || undefined}
+                          data-last-col={colIdx === rowDays.length - 1 || undefined}
+                          data-holiday={lunar.holidayType || undefined}
+                          data-today={isToday || undefined}
+                          data-weekend={isWeekend && isCurrentMonth || undefined}
+                          onClick={() => onSelectDate(day)}
+                          onDoubleClick={() => {
+                            onSelectDate(day);
+                            setQuickAddDateKey(key);
+                            setQuickAddText('');
                           }}
-                          className={`group/item task-card-hover relative rounded-[6px] px-1.5 py-[3.5px] border transition-all duration-150 ${
-                            isEditing ? 'cursor-text' : 'cursor-grab active:cursor-grabbing'
-                          } ${draggingTaskId === task.id ? 'opacity-45 scale-[0.98]' : ''} ${
-                            active
-                              ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/35'
-                              : 'border-[var(--task-border)] hover:border-[var(--accent)]/45'
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = 'move';
+                            if (dragOverKey !== key) setDragOverKey(key);
+                          }}
+                          onDragLeave={(e) => {
+                            if (!e.currentTarget.contains(e.relatedTarget as Node) && dragOverKey === key) {
+                              setDragOverKey(null);
+                            }
+                          }}
+                          onDrop={(e) => handleDropOnDate(e, key)}
+                          className={`calendar-day group relative flex flex-col rounded-none border-r border-b border-[var(--paper-border)] transition-colors duration-150 overflow-hidden ${
+                            columnsMode === '5days-flow' && isWeekend && !lunar.holidayType ? 'weekend-tint' : ''
+                          } ${
+                            draggingDayKey === key ? 'opacity-55 scale-[0.99]' : ''
+                          } ${
+                            isDragTarget
+                              ? 'day-drop-target z-[3]'
+                              : !isCurrentMonth && !isToday
+                              ? 'bg-transparent hover:bg-[var(--paper-hover)]'
+                              : isWeekend
+                              ? 'bg-[var(--paper-weekend)]'
+                              : 'bg-[var(--paper-cell)]'
                           }`}
-                          style={{
-                            backgroundColor: bgColor,
-                            boxShadow: 'var(--task-highlight)',
-                          }}
+                          style={
+                            isToday && !isDragTarget
+                              ? {
+                                  backgroundImage: 'var(--paper-today-bg)',
+                                }
+                              : undefined
+                          }
                         >
-                          {isEditing ? (
-                            <div className="space-y-1" onClick={(e) => e.stopPropagation()}>
-                              <div className="flex items-center justify-between gap-1">
-                                <button
-                                  type="button"
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    onToggleTask(task.id, key);
-                                  }}
-                                  className={`px-1.5 py-0.5 rounded text-[10px] flex items-center gap-0.5 cursor-pointer ${
-                                    done
-                                      ? 'bg-[#6A8E6F] text-white'
-                                      : 'bg-[var(--paper-card)] border border-[var(--paper-border)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
+                          {/* Crisp Architectural Date Header — draggable when day has tasks */}
+                          <div
+                            draggable={dayTasks.length > 0}
+                            onDragStart={(e) => dayTasks.length > 0 && handleDayDragStart(e, key)}
+                            onDragEnd={handleDragEnd}
+                            title={dayTasks.length > 0 ? '按住可拖动整日任务到其他日期' : undefined}
+                            className={`day-heading px-2 pt-1 pb-0.5 flex items-center justify-between gap-1 shrink-0 ${
+                              dayTasks.length > 0 ? 'cursor-grab active:cursor-grabbing' : ''
+                            } ${!isCurrentMonth && !lunar.holidayType && !isToday ? 'opacity-35 group-hover:opacity-75 transition-opacity' : ''}`}
+                          >
+                            <div className="flex items-baseline gap-1.5 min-w-0">
+                              {dayTasks.length > 0 && (
+                                <GripVertical className="day-grip w-2.5 h-2.5 text-[var(--ink-muted)] opacity-0 group-hover:opacity-75 -ml-0.5 shrink-0 self-center transition-opacity" />
+                              )}
+                              <span
+                                className={`day-number font-numeral ink-crisp text-[13px] leading-none shrink-0 ${
+                                  !isCurrentMonth
+                                    ? 'text-[var(--ink-muted)] font-normal'
+                                    : isToday
+                                    ? 'text-[var(--ink-primary)] font-bold'
+                                    : 'text-[var(--ink-primary)] font-semibold'
+                                }`}
+                              >
+                                {day.getDate() === 1 && (viewMode !== 'month' || !isCurrentMonth)
+                                  ? `${day.getMonth() + 1}/1`
+                                  : day.getDate()}
+                              </span>
+
+                              {!showWeekRail && (
+                                <span
+                                  className={`day-weekday text-[10px] leading-none shrink-0 ${
+                                    !isCurrentMonth
+                                      ? 'text-[var(--ink-muted)]'
+                                      : isToday
+                                      ? 'text-[var(--accent)] font-semibold'
+                                      : 'text-[var(--ink-secondary)]'
                                   }`}
                                 >
-                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
-                                  <span>{done ? '已完成' : '完成'}</span>
-                                </button>
+                                  周{weekdayShort}
+                                </span>
+                              )}
 
-                                <div className="flex items-center gap-0.5">
-                                  <button
-                                    type="button"
-                                    onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      setStyleTaskId(task.id);
-                                    }}
-                                    title="样式"
-                                    className="w-5 h-5 rounded bg-[var(--paper-card)] border border-[var(--paper-border)] text-[var(--ink-secondary)] hover:text-[var(--accent)] flex items-center justify-center cursor-pointer"
-                                  >
-                                    <Palette className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      setEditingCellKey(null);
-                                      onSelectTask(task.id, key);
-                                    }}
-                                    title="详情"
-                                    className="w-5 h-5 rounded bg-[var(--paper-card)] border border-[var(--paper-border)] text-[var(--ink-secondary)] hover:text-[var(--accent)] flex items-center justify-center cursor-pointer"
-                                  >
-                                    <SlidersHorizontal className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      setEditingCellKey(null);
-                                      onDeleteTask(task.id);
-                                    }}
-                                    title="删除"
-                                    className="w-5 h-5 rounded bg-[var(--paper-card)] border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[#C85A4A] flex items-center justify-center cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
+                              <span
+                                className={`text-[10.5px] leading-none truncate ${
+                                  !isCurrentMonth
+                                    ? 'text-[var(--ink-muted)]'
+                                    : lunar.festival
+                                    ? 'text-[var(--festival-gold)] font-medium'
+                                    : lunar.jieQi
+                                    ? 'text-[var(--solar-term)] font-medium'
+                                    : 'text-[var(--ink-secondary)]'
+                                }`}
+                              >
+                                {lunar.displayLabel}
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {columnsMode === '5days-flow' && isMonday && (
+                                <span className="px-1 py-0.2 rounded-[2px] text-[8.5px] font-numeral font-medium bg-[var(--accent-soft)] text-[var(--accent)]">
+                                  W{getISOWeekNumber(day)}
+                                </span>
+                              )}
+                              <HolidayMark day={lunar} />
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenDiaryForDate(key);
+                                }}
+                                title={hasDiary ? '当天日记' : '写日记'}
+                                className={`w-3.5 h-3.5 rounded-[2px] flex items-center justify-center transition-opacity cursor-pointer ${
+                                  hasDiary
+                                    ? 'text-[var(--accent)] opacity-100'
+                                    : 'text-[var(--ink-muted)] opacity-0 group-hover:opacity-100 hover:text-[var(--accent)]'
+                                }`}
+                              >
+                                <BookHeart className="w-2.5 h-2.5" />
+                              </button>
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setQuickAddDateKey(key);
+                                  setQuickAddText('');
+                                }}
+                                title="新增"
+                                className="opacity-0 group-hover:opacity-100 w-3.5 h-3.5 rounded-[2px] flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--accent)] transition-opacity cursor-pointer"
+                              >
+                                <Plus className="w-2.5 h-2.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Cell Content Area — independent content opacity */}
+                          <div
+                            className={`flex-1 overflow-y-auto px-1 py-0.5 space-y-[3px] ${
+                              !isCurrentMonth ? 'opacity-55' : ''
+                            }`}
+                            style={isCurrentMonth ? { opacity: 'var(--content-alpha)' } : undefined}
+                          >
+                            {dayTasks.map((task) => {
+                              const cellTaskKey = `${task.id}::${key}`;
+                              const done = isTaskCompletedOnDate(task, key);
+                              const listColor = getListColor(task.listId);
+                              const isEditing = editingCellKey === cellTaskKey;
+                              const active = selectedTaskId === task.id;
+                              const fontClass = FONT_CLASS_MAP[task.fontFamily || 'sans'];
+                              const fontSize = task.fontSize || 11.5;
+
+                              const bgToken = TASK_BG_COLORS.find(
+                                (c) => c.value === task.bgColor || c.darkValue === task.bgColor
+                              );
+                              const bgColor = bgToken
+                                ? isDark
+                                  ? bgToken.darkValue || 'rgba(255,255,255,0.06)'
+                                  : bgToken.value || 'rgba(15,23,42,0.04)'
+                                : task.bgColor
+                                ? isDark
+                                  ? `${task.bgColor}2E`
+                                  : task.bgColor
+                                : isDark
+                                ? `color-mix(in srgb, ${listColor} 8%, rgb(14 21 22 / 0.46))`
+                                : `${listColor}16`;
+
+                              const textToken = TASK_TEXT_COLORS.find(
+                                (c) => c.value === task.textColor || c.darkValue === task.textColor
+                              );
+                              const textColor =
+                                textToken && textToken.value
+                                  ? isDark
+                                    ? textToken.darkValue
+                                    : textToken.value
+                                  : task.textColor && !(isDark && task.textColor === '#3A3229')
+                                  ? task.textColor
+                                  : 'var(--ink-primary)';
+
+                              return (
+                                <div
+                                  key={cellTaskKey}
+                                  draggable={!isEditing}
+                                  onDragStart={(e) => handleDragStart(e, task.id)}
+                                  onDragEnd={handleDragEnd}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onDoubleClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditingCellKey(cellTaskKey);
+                                    setEditingText(task.title);
+                                  }}
+                                  className={`group/item task-card-hover relative rounded-[2px] px-1.5 py-[3px] border-l-2 transition-all duration-150 ${
+                                    isEditing ? 'cursor-text' : 'cursor-grab active:cursor-grabbing'
+                                  } ${draggingTaskId === task.id ? 'opacity-45 scale-[0.98]' : ''} ${
+                                    active ? 'task-current' : ''
+                                  }`}
+                                  style={{
+                                    backgroundColor: bgColor,
+                                    borderLeftColor: done
+                                      ? 'var(--ink-muted)'
+                                      : `color-mix(in srgb, ${listColor} 55%, var(--ink-secondary))`,
+                                  }}
+                                >
+                                  {isEditing ? (
+                                    <div className="space-y-1" onClick={(e) => e.stopPropagation()}>
+                                      <div className="flex items-center justify-between gap-1">
+                                        <button
+                                          type="button"
+                                          onMouseDown={(e) => {
+                                            e.preventDefault();
+                                            onToggleTask(task.id, key);
+                                          }}
+                                          className={`px-1.5 py-0.5 rounded-[2px] text-[10px] flex items-center gap-0.5 cursor-pointer ${
+                                            done
+                                              ? 'bg-[#6A8E6F] text-white'
+                                              : 'bg-[var(--paper-card)] border border-[var(--paper-border)] text-[var(--ink-secondary)] hover:border-[var(--accent)]'
+                                          }`}
+                                        >
+                                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                          <span>{done ? '已完成' : '完成'}</span>
+                                        </button>
+
+                                        <div className="flex items-center gap-0.5">
+                                          <button
+                                            type="button"
+                                            onMouseDown={(e) => {
+                                              e.preventDefault();
+                                              setStyleTaskId(task.id);
+                                            }}
+                                            title="样式"
+                                            className="w-5 h-5 rounded-[2px] bg-[var(--paper-card)] border border-[var(--paper-border)] text-[var(--ink-secondary)] hover:text-[var(--accent)] flex items-center justify-center cursor-pointer"
+                                          >
+                                            <Palette className="w-3 h-3" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onMouseDown={(e) => {
+                                              e.preventDefault();
+                                              setEditingCellKey(null);
+                                              onSelectTask(task.id, key);
+                                            }}
+                                            title="详情"
+                                            className="w-5 h-5 rounded-[2px] bg-[var(--paper-card)] border border-[var(--paper-border)] text-[var(--ink-secondary)] hover:text-[var(--accent)] flex items-center justify-center cursor-pointer"
+                                          >
+                                            <SlidersHorizontal className="w-3 h-3" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onMouseDown={(e) => {
+                                              e.preventDefault();
+                                              setEditingCellKey(null);
+                                              onDeleteTask(task.id);
+                                            }}
+                                            title="删除"
+                                            className="w-5 h-5 rounded-[2px] bg-[var(--paper-card)] border border-[var(--paper-border)] text-[var(--ink-muted)] hover:text-[#C85A4A] flex items-center justify-center cursor-pointer"
+                                          >
+                                            <Trash2 className="w-3 h-3" />
+                                          </button>
+                                        </div>
+                                      </div>
+
+                                      <textarea
+                                        autoFocus
+                                        rows={2}
+                                        value={editingText}
+                                        onChange={(e) => setEditingText(e.target.value)}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter' && !e.shiftKey) {
+                                            e.preventDefault();
+                                            commitInlineEdit(task);
+                                          }
+                                          if (e.key === 'Escape') setEditingCellKey(null);
+                                        }}
+                                        onBlur={() => commitInlineEdit(task)}
+                                        className={`w-full bg-[var(--paper-modal)] rounded-none px-1 py-0.5 border border-[var(--accent)] focus:outline-none resize-none leading-snug ${fontClass}`}
+                                        style={{ fontSize: `${fontSize}px`, color: textColor }}
+                                      />
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <div
+                                        className={`w-full whitespace-pre-wrap break-words leading-[1.35] ${fontClass} ${
+                                          done ? 'opacity-90' : ''
+                                        }`}
+                                        style={{ fontSize: `${fontSize}px`, color: textColor }}
+                                      >
+                                        {done && (
+                                          <span
+                                            className="inline-flex items-center justify-center w-3.5 h-3.5 mr-1 rounded-[2px] bg-[var(--accent)]/25 text-[var(--accent)] align-middle -mt-[2px]"
+                                            title="已完成"
+                                          >
+                                            <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                          </span>
+                                        )}
+                                        <span className={done ? 'line-through decoration-[var(--accent)]/60' : ''}>
+                                          {task.title}
+                                        </span>
+                                      </div>
+
+                                      {/* Floating overlay hover actions */}
+                                      <div className="opacity-0 group-hover/item:opacity-100 absolute right-0.5 top-0.5 flex items-center gap-0.5 bg-[var(--paper-modal)] rounded-[2px] px-0.5 shadow-sm border border-[var(--paper-border)] transition-opacity duration-150">
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setStyleTaskId(task.id);
+                                          }}
+                                          title="样式"
+                                          className="w-4 h-4 rounded-[2px] flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--accent)] cursor-pointer"
+                                        >
+                                          <Palette className="w-2.5 h-2.5" />
+                                        </button>
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            onSelectTask(task.id, key);
+                                          }}
+                                          title="详情"
+                                          className="w-4 h-4 rounded-[2px] flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--accent)] cursor-pointer"
+                                        >
+                                          <SlidersHorizontal className="w-2.5 h-2.5" />
+                                        </button>
+                                      </div>
+                                    </>
+                                  )}
                                 </div>
-                              </div>
+                              );
+                            })}
 
+                            {quickAddDateKey === key && (
                               <textarea
                                 autoFocus
                                 rows={2}
-                                value={editingText}
-                                onChange={(e) => setEditingText(e.target.value)}
+                                value={quickAddText}
+                                placeholder="输入内容，Enter 保存"
+                                onClick={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => e.stopPropagation()}
+                                onChange={(e) => setQuickAddText(e.target.value)}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' && !e.shiftKey) {
                                     e.preventDefault();
-                                    commitInlineEdit(task);
+                                    submitQuickAdd(key);
                                   }
-                                  if (e.key === 'Escape') setEditingCellKey(null);
+                                  if (e.key === 'Escape') setQuickAddDateKey(null);
                                 }}
-                                onBlur={() => commitInlineEdit(task)}
-                                className={`w-full bg-[var(--paper-bg)] rounded px-1 py-0.5 border border-[var(--accent)] focus:outline-none resize-none leading-snug ${fontClass}`}
-                                style={{ fontSize: `${fontSize}px`, color: textColor }}
+                                onBlur={() => submitQuickAdd(key)}
+                                className="w-full text-[11.5px] px-1.5 py-1 rounded-none bg-[var(--paper-modal)] border border-[var(--accent)] focus:outline-none text-[var(--ink-primary)] resize-none leading-snug"
                               />
-                            </div>
-                          ) : (
-                            <>
-                              <div
-                                className={`w-full whitespace-pre-wrap break-words leading-[1.35] ${fontClass} ${
-                                  done ? 'opacity-90' : ''
-                                }`}
-                                style={{ fontSize: `${fontSize}px`, color: textColor }}
-                              >
-                                {done && (
-                                  <span
-                                    className="inline-flex items-center justify-center w-3.5 h-3.5 mr-1 rounded-full bg-[var(--accent)]/25 text-[var(--accent)] align-middle -mt-[2px]"
-                                    title="已完成"
-                                  >
-                                    <Check className="w-2.5 h-2.5 stroke-[3]" />
-                                  </span>
-                                )}
-                                <span className={done ? 'line-through decoration-[var(--accent)]/60' : ''}>
-                                  {task.title}
-                                </span>
-                              </div>
-
-                              {/* Floating overlay hover actions */}
-                              <div className="opacity-0 group-hover/item:opacity-100 absolute right-0.5 top-0.5 flex items-center gap-0.5 bg-[var(--paper-card)]/95 rounded px-0.5 shadow-sm border border-[var(--paper-border)] transition-opacity duration-150">
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setStyleTaskId(task.id);
-                                  }}
-                                  title="样式"
-                                  className="w-4 h-4 rounded flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--accent)] cursor-pointer"
-                                >
-                                  <Palette className="w-2.5 h-2.5" />
-                                </button>
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onSelectTask(task.id, key);
-                                  }}
-                                  title="详情"
-                                  className="w-4 h-4 rounded flex items-center justify-center text-[var(--ink-secondary)] hover:text-[var(--accent)] cursor-pointer"
-                                >
-                                  <SlidersHorizontal className="w-2.5 h-2.5" />
-                                </button>
-                              </div>
-                            </>
-                          )}
+                            )}
+                          </div>
                         </div>
                       );
                     })}
-
-                    {quickAddDateKey === key && (
-                      <textarea
-                        autoFocus
-                        rows={2}
-                        value={quickAddText}
-                        placeholder="输入内容，Enter 保存"
-                        onClick={(e) => e.stopPropagation()}
-                        onDoubleClick={(e) => e.stopPropagation()}
-                        onChange={(e) => setQuickAddText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            submitQuickAdd(key);
-                          }
-                          if (e.key === 'Escape') setQuickAddDateKey(null);
-                        }}
-                        onBlur={() => submitQuickAdd(key)}
-                        className="w-full text-[11.5px] px-1.5 py-1 rounded-md bg-[var(--paper-bg)] border border-[var(--accent)] focus:outline-none text-[var(--ink-primary)] resize-none leading-snug"
-                      />
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                  </React.Fragment>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* WEEK VIEW */}
       {viewMode === 'week' && (() => {
         const weekDays = getWeekDays(viewAnchorDate);
         return (
-          <div className="anim-view flex-1 flex flex-col overflow-hidden">
+          <div className="anim-view flex-1 flex flex-col overflow-hidden bg-[var(--paper-bg)]">
             <div className="grid grid-cols-[44px_repeat(7,1fr)] border-b border-[var(--paper-border)] bg-[var(--paper-cell-header)] shrink-0 pr-1">
               <div className="py-1.5 text-center text-[10px] text-[var(--ink-muted)] flex items-end justify-center">
                 全天
@@ -863,8 +911,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 return (
                   <div
                     key={key}
+                    data-holiday={lunar.holidayType || undefined}
                     onClick={() => onSelectDate(day)}
-                    className={`py-1 px-1 border-l border-[var(--paper-border)] text-center cursor-pointer ${
+                    className={`week-date py-1 px-1 border-l border-[var(--paper-border)] text-center cursor-pointer ${
                       isToday ? 'bg-[var(--paper-today-header)]' : ''
                     }`}
                   >
@@ -879,7 +928,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       <span className="text-[10px] text-[var(--ink-secondary)]">
                         周{WEEKDAY_NAMES_SHORT[(day.getDay() + 6) % 7]}
                       </span>
-                      <span className="text-[9.5px] text-[var(--ink-muted)]">{lunar.displayLabel}</span>
+                      <span className="text-[9.5px] text-[var(--ink-muted)] truncate">{lunar.displayLabel}</span>
+                      <HolidayMark day={lunar} />
                     </div>
                   </div>
                 );
@@ -1024,11 +1074,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         };
 
         return (
-          <div className="anim-view flex-1 grid grid-cols-12 gap-3 p-3 overflow-hidden">
+          <div className="anim-view flex-1 grid grid-cols-12 gap-3 p-3 overflow-hidden bg-[var(--paper-bg)]">
             <div className="col-span-5 flex flex-col gap-2 overflow-hidden">
-              <div className="paper-card rounded-xl p-3 flex items-center justify-between">
+              <div className="paper-card rounded-[2px] p-3 flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-11 h-11 rounded-xl bg-[var(--accent)] text-white flex flex-col items-center justify-center">
+                  <div className="w-11 h-11 rounded-[2px] bg-[var(--accent)] text-white flex flex-col items-center justify-center">
                     <span className="text-[9.5px] opacity-90">{viewAnchorDate.getMonth() + 1}月</span>
                     <span className="text-[18px] font-bold font-numeral leading-none">
                       {viewAnchorDate.getDate()}
@@ -1036,7 +1086,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   </div>
                   <div>
                     <div className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                      {getWeekdayName(viewAnchorDate)}
+                      {getWeekdayName(viewAnchorDate)} <HolidayMark day={anchorLunar} />
                     </div>
                     <div className="text-[11px] text-[var(--ink-secondary)]">
                       {anchorLunar.lunarFullText} · {anchorLunar.ganZhiYear}
@@ -1181,7 +1231,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="anim-modal w-64 rounded-2xl glass-modal p-3.5 space-y-3 text-[12px]"
+            className="anim-modal w-64 rounded-[2px] glass-modal p-3.5 space-y-3 text-[12px]"
           >
             <div className="flex items-center justify-between">
               <span className="font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">

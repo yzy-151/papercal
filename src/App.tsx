@@ -573,7 +573,7 @@ export const App: React.FC = () => {
 
   if (!data) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center paper-surface rounded-lg border border-[var(--paper-border)] text-[var(--ink-secondary)] text-[13px]">
+      <div className="h-screen w-screen flex items-center justify-center paper-surface text-[var(--ink-secondary)] text-[13px]">
         {dataLoadFailed ? '无法读取日记日数据，请重新打开软件。' : '加载中...'}
       </div>
     );
@@ -631,7 +631,9 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="h-screen w-screen flex flex-col rounded-xl overflow-hidden border border-[var(--paper-border)] paper-surface relative"
+      className={`h-screen w-screen flex flex-col rounded-none overflow-hidden relative ${
+        mainTab === 'calendar' ? 'bg-transparent text-[var(--ink-primary)]' : 'paper-surface'
+      }`}
       style={morphStyle}
     >
       <TitleBar
@@ -653,7 +655,7 @@ export const App: React.FC = () => {
       />
 
       {toast && (
-        <div className="anim-popover fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-1.5 rounded-full bg-[var(--ink-primary)] text-[var(--paper-bg)] text-[12px] shadow-lg">
+        <div className="anim-popover fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-[2px] bg-[var(--paper-modal)] border border-[var(--paper-border)] text-[var(--ink-primary)] text-[12px] shadow-lg">
           {toast}
         </div>
       )}

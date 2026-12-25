@@ -5,97 +5,143 @@
   --ui-alpha: 0.65;
   --content-alpha: 0.92;
 
-  /* Day Theme: Morning Mist & Warm Pearl Glass */
-  --paper-bg: rgba(252, 250, 246, var(--ui-alpha));
+  --page-ink: #303b38;
+  --bookmark: #c44932;
+  --today-ink: #843d2c;
+  --today-fill: #f5dfd4;
+  --rest-paper: rgb(255 213 170 / calc(var(--ui-alpha) * 1.07));
+  --work-paper: rgb(179 208 235 / calc(var(--ui-alpha) * 1.07));
+  --rest-tag: #a64325;
+  --work-tag: #365d85;
+  --tag-ink: #fff;
+  --paper-bg: rgba(248, 249, 250, var(--ui-alpha));
   --paper-bg-gradient: linear-gradient(
-    155deg,
-    rgba(255, 254, 251, var(--ui-alpha)) 0%,
-    rgba(246, 244, 240, var(--ui-alpha)) 55%,
-    rgba(242, 246, 248, var(--ui-alpha)) 100%
+    180deg,
+    rgba(252, 252, 250, calc(var(--ui-alpha) * 1.04)) 0%,
+    rgba(244, 246, 248, var(--ui-alpha)) 100%
   );
-  --paper-bar: rgba(255, 255, 255, calc(var(--ui-alpha) * 0.55));
-  --paper-card: rgba(255, 255, 255, calc(var(--ui-alpha) * 0.72));
+  --paper-bar: rgba(240, 244, 246, calc(var(--ui-alpha) * 1.15));
+  --paper-weekday-bar: rgba(235, 240, 243, calc(var(--ui-alpha) * 1.05));
+  --paper-gutter: rgba(236, 241, 244, calc(var(--ui-alpha) * 0.92));
+  --paper-cell: rgba(252, 252, 250, calc(var(--ui-alpha) * 0.72));
+  --paper-card: rgba(255, 255, 255, calc(var(--ui-alpha) * 0.85));
   /* 100% OPAQUE solid modal surface so popups/editors are always crystal clear */
   --paper-modal: #FCFBF8;
-  --paper-cell-header: rgba(58, 50, 42, calc(var(--ui-alpha) * 0.04));
-  --paper-weekend: rgba(197, 100, 72, calc(var(--ui-alpha) * 0.05));
-  --paper-other-month: rgba(58, 50, 42, calc(var(--ui-alpha) * 0.05));
-  --paper-today-bg: linear-gradient(
-    180deg,
-    rgba(18, 150, 139, 0.075) 0%,
-    rgba(18, 150, 139, 0.02) 48%,
-    transparent 100%
-  );
-  --paper-today-header: rgba(18, 150, 139, 0.06);
-  --today-glow: inset 0 0 0 1px rgba(18, 150, 139, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.65);
-  --paper-hover: rgba(31, 35, 41, 0.06);
-  --paper-border: rgba(58, 50, 42, 0.10);
-  --paper-border-soft: rgba(58, 50, 42, 0.06);
-  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --task-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.55);
-  --ink-primary: #1F2329;
-  --ink-secondary: #626A76;
-  --ink-muted: #959CA8;
-  --accent: #12968B;
-  --accent-hover: #0F8076;
-  --accent-gradient: linear-gradient(135deg, #16A89C 0%, #3B82F6 100%);
-  --accent-soft: rgba(18, 150, 139, 0.13);
-  --chip-bg: rgba(31, 35, 41, 0.06);
-  --task-border: rgba(31, 35, 41, 0.08);
+  --paper-cell-header: transparent;
+  --paper-weekend: rgb(240 232 215 / calc(var(--ui-alpha) * 0.78));
+  --paper-other-month: transparent;
+  --paper-today-bg: linear-gradient(180deg, rgb(187 93 58 / 0.09), transparent 60px);
+  --paper-today-header: var(--accent-soft);
+  --paper-hover: rgba(15, 23, 42, 0.06);
+  --paper-border: rgba(30, 41, 59, 0.14);
+  --paper-border-soft: rgba(30, 41, 59, 0.08);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --task-highlight: none;
+  --ink-primary: #1A222A;
+  --ink-secondary: #546270;
+  --ink-muted: #8896A4;
+  --accent: #0F8A80;
+  --accent-hover: #0B736A;
+  --accent-gradient: linear-gradient(135deg, #0F8A80 0%, #2563EB 100%);
+  --accent-soft: rgba(15, 138, 128, 0.13);
+  --chip-bg: rgba(15, 23, 42, 0.055);
+  --task-border: rgba(30, 41, 59, 0.11);
+  --solar-term: #059669;
+  --festival-gold: #D97706;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper-bg: rgb(10 24 36 / var(--ui-alpha));
-  --paper-bg-gradient: linear-gradient(
-    155deg,
-    rgb(11 30 44 / calc(var(--ui-alpha) * 1.12)),
-    rgb(9 23 37 / var(--ui-alpha)) 53%,
-    rgb(7 18 32 / calc(var(--ui-alpha) * 1.05))
-  );
-  --paper-bar: rgb(8 24 37 / calc(var(--ui-alpha) * 0.78));
-  --paper-card: rgb(153 206 224 / calc(var(--ui-alpha) * 0.16));
-  --paper-modal: #122433;
-  --paper-cell-header: rgb(8 22 33 / calc(var(--ui-alpha) * 0.28));
-  --paper-weekend: rgb(186 155 163 / calc(var(--ui-alpha) * 0.065));
-  --paper-other-month: rgb(2 11 20 / calc(var(--ui-alpha) * 0.26));
-  --paper-today-bg: linear-gradient(175deg, rgb(72 219 194 / 0.16), rgb(46 161 157 / 0.045));
-  --paper-today-header: rgb(44 186 166 / 0.11);
-  --today-glow: inset 0 2px #78ebd3, inset 0 0 0 1px rgb(102 231 209 / 0.38);
-  --paper-hover: rgb(169 224 244 / 0.105);
-  --paper-border: rgb(183 219 236 / 0.14);
-  --paper-border-soft: rgb(170 212 231 / 0.07);
-  --glass-highlight: inset 0 1px 0 rgb(202 242 255 / 0.1);
-  --task-highlight: inset 0 1px 0 rgb(211 246 255 / 0.035);
-  --ink-primary: #edf7fa;
-  --ink-secondary: #bed0dc;
-  --ink-muted: #97acbe;
-  --accent: #78ebd3;
-  --accent-hover: #9cf4df;
-  --accent-gradient: linear-gradient(130deg, #72e4cb, #83c5fc);
-  --accent-soft: rgb(94 223 198 / 0.14);
-  --chip-bg: rgb(145 194 219 / 0.085);
-  --task-border: rgb(151 211 231 / 0.11);
+  --page-ink: #f6efdc;
+  --bookmark: #e77959;
+  --today-ink: #412e22;
+  --today-fill: #f2d2ae;
+  --rest-paper: rgb(105 61 39 / calc(var(--ui-alpha) * 1.12));
+  --work-paper: rgb(39 64 99 / calc(var(--ui-alpha) * 1.12));
+  --rest-tag: #ffc69b;
+  --work-tag: #b8d8ff;
+  --tag-ink: #202322;
+  --paper-bg: rgb(26 34 35 / var(--ui-alpha));
+  --paper-bg-gradient: var(--paper-bg);
+  --paper-bar: rgb(23 31 32 / calc(var(--ui-alpha) * 1.25));
+  --paper-weekday-bar: rgb(28 36 37 / calc(var(--ui-alpha) * 1.08));
+  --paper-gutter: rgb(28 36 37 / var(--ui-alpha));
+  --paper-cell: rgb(23 33 34 / calc(var(--ui-alpha) * 0.96));
+  --paper-card: rgb(239 235 219 / calc(var(--ui-alpha) * 0.17));
+  --paper-modal: #242e2f;
+  --paper-cell-header: transparent;
+  --paper-weekend: rgb(49 45 39 / calc(var(--ui-alpha) * 0.95));
+  --paper-other-month: transparent;
+  --paper-today-bg: linear-gradient(180deg, rgb(244 205 156 / 0.12), transparent 76px);
+  --paper-today-header: var(--accent-soft);
+  --paper-hover: rgb(249 244 233 / 0.09);
+  --paper-border: rgb(243 240 227 / 0.13);
+  --paper-border-soft: rgb(243 240 227 / 0.075);
+  --glass-highlight: none;
+  --task-highlight: none;
+  --ink-primary: #faf8f0;
+  --ink-secondary: #dedfd6;
+  --ink-muted: #aeb7b2;
+  --accent: #ebd2ac;
+  --accent-hover: #fae4bf;
+  --accent-gradient: linear-gradient(var(--accent), var(--accent));
+  --accent-soft: rgb(235 210 172 / 0.14);
+  --chip-bg: rgb(236 234 220 / 0.07);
+  --task-border: rgb(243 240 227 / 0.11);
+  --solar-term: #b2d6b6;
+  --festival-gold: #f0cd8c;
 }
 
-:root[data-theme="dark"] .calendar-titlebar {
-  height: 42px;
-  background: linear-gradient(110deg, rgb(11 34 47 / var(--ui-alpha)), var(--paper-bar));
-}
-
-:root[data-theme="dark"] .calendar-titlebar button[aria-pressed="true"] {
+.calendar-titlebar button[aria-pressed="true"] {
   background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px rgb(120 235 211 / 0.16);
 }
 
-:root[data-theme="dark"] .calendar-titlebar :is(div, nav) > div:has(> button[aria-pressed]),
-:root[data-theme="dark"] .calendar-titlebar div:has(> button[aria-label="上一页"]) {
-  border-color: transparent;
-  background: transparent;
+[data-holiday="rest"] { --day-paper: var(--rest-paper); --day-tag: var(--rest-tag); }
+[data-holiday="work"] { --day-paper: var(--work-paper); --day-tag: var(--work-tag); }
+
+:is(.calendar-day, .week-date)[data-holiday] {
+  background-color: var(--day-paper);
+}
+
+.holiday-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  background: var(--day-tag);
+  color: var(--tag-ink);
+  font: 600 10px/1 "Microsoft YaHei UI", sans-serif;
+  vertical-align: middle;
+}
+
+.mini-date[data-holiday]::after {
+  content: attr(data-mark);
+  position: absolute;
+  top: -1px;
+  right: -5px;
+  font: 600 9px/1 "Microsoft YaHei UI", sans-serif;
+  color: var(--day-tag);
+}
+
+.calendar-grid > [data-last-row] { border-bottom-width: 0; }
+.calendar-grid > [data-last-col] { border-right-width: 0; }
+
+.calendar-day[data-today] .day-number {
+  min-width: 20px;
+  padding: 0 4px;
+  line-height: 20px;
+  text-align: center;
+  font-weight: 700;
+  background: var(--today-fill);
+  color: var(--today-ink);
+  border-radius: 3px;
+  text-shadow: none;
 }
 
 :root[data-theme="dark"] .calendar-titlebar button[title="选择年份与月份"] .font-numeral {
-  letter-spacing: 0;
+  letter-spacing: 0.01em;
 }
 
 :root[data-theme="dark"] .calendar-day {
@@ -104,8 +150,8 @@
 
 :root[data-theme="dark"] .day-heading {
   position: relative;
-  height: 27px;
-  padding-inline: 9px 5px;
+  height: 25px;
+  padding-inline: 7px 5px;
 }
 
 :root[data-theme="dark"] .day-grip {
@@ -114,39 +160,21 @@
 }
 
 :root[data-theme="dark"] .day-number {
-  font-size: 14px;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 :root[data-theme="dark"] .day-weekday {
-  font-size: 10.5px;
-}
-
-:root[data-theme="dark"] [data-weekend]:not([data-today]) :is(.day-number, .day-weekday) {
-  color: #ffb6a0;
-}
-
-:root[data-theme="dark"] .today-label {
-  color: #09352f;
-  background: var(--accent);
-  font-weight: 700;
-  font-size: 9px;
-  padding: 2px 5px;
-}
-
-:root[data-theme="dark"] .today-label > span {
-  display: none;
+  font-size: 10px;
 }
 
 :root[data-theme="dark"] .calendar-day .task-card-hover {
-  --task-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --task-border: rgba(255, 255, 255, 0.10);
-  --ink-primary: #F3F6FA;
-  --accent: #38D3BD;
+  --task-highlight: none;
+  --ink-primary: #fffdf5;
 }
 
 :root[data-theme="dark"] .bg-\[var\(--accent\)\].text-white {
-  color: #092924;
+  color: #332d24;
 }
 
 @container (max-width: 135px) {
@@ -309,21 +337,14 @@ body,
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
 }
 
-/* Refined tactile lift on task card hover */
-.task-card-hover:hover {
-  transform: translateY(-0.5px);
-  box-shadow: var(--task-highlight), 0 3px 10px rgba(0, 0, 0, 0.14);
+/* Preserve custom task colors and use a quiet tint on interaction. */
+.calendar-day .task-card-hover:is(:hover, .task-current) {
+  box-shadow: inset 0 0 0 100px var(--paper-hover);
 }
 
-/* Elegant frosted aurora drop target highlight */
-.drop-target-glow {
-  background: radial-gradient(
-    ellipse 90% 80% at 50% 45%,
-    rgba(56, 211, 189, 0.16) 0%,
-    rgba(56, 211, 189, 0.06) 75%,
-    transparent 100%
-  ) !important;
-  box-shadow: inset 0 0 0 1.5px rgba(56, 211, 189, 0.55) !important;
+.day-drop-target {
+  background-color: var(--paper-cell) !important;
+  background-image: linear-gradient(var(--accent-soft), var(--accent-soft));
 }
 
 .journal-lines {

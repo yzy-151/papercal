@@ -76,7 +76,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
   };
 
   return (
-    <div className="h-full w-full flex flex-col rounded-xl overflow-hidden border border-[var(--paper-border)] paper-surface">
+    <div className="h-full w-full flex flex-col rounded-none overflow-hidden bg-[var(--paper-bg)] text-[var(--ink-primary)]">
       <TitleBar
         windowState={windowState}
         theme={theme}
@@ -142,6 +142,7 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
             const key = formatDateKey(day);
             const isCurrent = day.getMonth() === selectedDate.getMonth();
             const isToday = key === todayKey;
+            const { holidayType } = getLunarInfo(day);
             const isSelected = isSameDay(day, selectedDate);
             const hasActive = tasks.some(
               (t) => doesTaskOccurOnDate(t, key) && !isTaskCompletedOnDate(t, key)
@@ -149,8 +150,10 @@ export const WidgetView: React.FC<WidgetViewProps> = ({
             return (
               <button
                 key={key}
+                data-holiday={holidayType || undefined}
+                data-mark={holidayType === 'rest' ? '休' : holidayType === 'work' ? '班' : undefined}
                 onClick={() => onSelectDate(day)}
-                className={`relative h-7 w-7 mx-auto rounded-full flex items-center justify-center text-[11.5px] font-numeral transition-all cursor-pointer ${
+                className={`mini-date relative h-7 w-7 mx-auto rounded-full flex items-center justify-center text-[11.5px] font-numeral transition-all cursor-pointer ${
                   isSelected
                     ? 'bg-[var(--accent)] text-white font-semibold shadow-xs'
                     : isToday

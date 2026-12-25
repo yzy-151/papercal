@@ -172,40 +172,36 @@ let windowState = {
 };
 
 /**
- * Persistent zero-latency Win32 helper process for true desktop embedding:
- * - Binds GWLP_HWNDPARENT to Progman so Win+D never minimizes the calendar
- * - Sets WS_EX_TOOLWINDOW so it behaves like a desktop widget (hidden from Alt+Tab)
- * - Instantly pushes Z-order to HWND_BOTTOM (<2ms) so it stays strictly below all apps
+ * Persistent system-level Win32 helper process for true desktop embedding (DesktopCal-grade):
+ * - Finds the true desktop shell host (Progman / WorkerW owning SHELLDLL_DefView) so Win+D never hides the calendar
+ * - Applies WS_EX_TOOLWINDOW & strips WS_EX_APPWINDOW in desktop mode (excluded from Alt+Tab & taskbar Z-promotion)
+ * - Uses OS-level SetWinEventHook (EVENT_SYSTEM_FOREGROUND / MINIMIZEEND) + smart 50ms Z-order verifier
+ *   so the calendar stays strictly at HWND_BOTTOM behind all apps with zero flicker while remaining fully interactive
  */
 function ensureWin32Helper() {
   if (win32Helper && !win32Helper.killed) return win32Helper;
   const psInit = `
 Add-Type -TypeDefinition @"
 using System;
+using System.Text;
 using System.Runtime.InteropServices;
 using System.Threading;
 public class DesktopEmbed {
   private static long _keepBottomHwnd = 0;
   private static Thread _guardThread = null;
+  private static Thread _hookThread = null;
+  private static WinEventDelegate _winEventProc = null;
 
-  private static void EnsureGuard() {
-    if (_guardThread != null) return;
-    _guardThread = new Thread(() => {
-      while (true) {
-        Thread.Sleep(160);
-        long h = Interlocked.Read(ref _keepBottomHwnd);
-        if (h != 0) {
-          SetWindowPos(new IntPtr(h), new IntPtr(1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
-      }
-    });
-    _guardThread.IsBackground = true;
-    _guardThread.Start();
-  }
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  public delegate void WinEventDelegate(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
+
   public const int GWLP_HWNDPARENT = -8;
   public const int GWL_STYLE = -16;
+  public const int GWL_EXSTYLE = -20;
   public const long WS_CAPTION = 0x00C00000;
   public const long WS_THICKFRAME = 0x00040000;
+  public const long WS_EX_TOOLWINDOW = 0x00000080;
+  public const long WS_EX_APPWINDOW = 0x00040000;
   public const int DWMWA_NCRENDERING_POLICY = 2;
   public const int DWMWA_ALLOW_NCPAINT = 4;
   public const int DWMNCRP_DISABLED = 1;
@@ -214,9 +210,40 @@ public class DesktopEmbed {
   public const uint SWP_NOZORDER = 0x0004;
   public const uint SWP_NOACTIVATE = 0x0010;
   public const uint SWP_FRAMECHANGED = 0x0020;
+  public const uint SWP_NOSENDCHANGING = 0x0400;
+  public const uint GW_HWNDNEXT = 2;
+  public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+  public const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
+  public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct MSG {
+    public IntPtr hwnd;
+    public uint message;
+    public UIntPtr wParam;
+    public IntPtr lParam;
+    public uint time;
+    public int pt_x;
+    public int pt_y;
+  }
 
   [DllImport("user32.dll", CharSet = CharSet.Auto)]
   public static extern IntPtr FindWindow(string lpClassName, string lpWindowName);
+
+  [DllImport("user32.dll", CharSet = CharSet.Auto)]
+  public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string lpClassName, string lpWindowName);
+
+  [DllImport("user32.dll")]
+  public static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  public static extern bool IsWindowVisible(IntPtr hWnd);
+
+  [DllImport("user32.dll")]
+  public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+  [DllImport("user32.dll", CharSet = CharSet.Auto)]
+  public static extern int GetClassName(IntPtr hWnd, StringBuilder sb, int maxCount);
 
   [DllImport("user32.dll")]
   public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
@@ -227,8 +254,96 @@ public class DesktopEmbed {
   [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
   public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
 
+  [DllImport("user32.dll")]
+  public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr hmodWinEventProc, WinEventDelegate lpfnWinEventProc, uint idProcess, uint idThread, uint dwFlags);
+
+  [DllImport("user32.dll")]
+  public static extern int GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
   [DllImport("dwmapi.dll")]
   public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+  private static string GetClass(IntPtr h) {
+    var sb = new StringBuilder(64);
+    GetClassName(h, sb, 64);
+    return sb.ToString();
+  }
+
+  private static IntPtr FindDesktopHost() {
+    IntPtr progman = FindWindow("Progman", null);
+    if (progman != IntPtr.Zero && FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) {
+      return progman;
+    }
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => {
+      if (FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) {
+        found = h;
+        return false;
+      }
+      return true;
+    }, IntPtr.Zero);
+    return found != IntPtr.Zero ? found : progman;
+  }
+
+  private static bool IsDesktopClass(string cls) {
+    return cls == "Progman" || cls == "WorkerW" || cls == "SHELLDLL_DefView" || cls == "SysListView32" || cls == "EdgeUiInputTopWndClass" || cls == "Shell_TrayWnd";
+  }
+
+  private static bool NeedsBottomPush(IntPtr hwnd) {
+    IntPtr next = GetWindow(hwnd, GW_HWNDNEXT);
+    int steps = 0;
+    while (next != IntPtr.Zero && steps < 48) {
+      steps++;
+      if (IsWindowVisible(next)) {
+        string cls = GetClass(next);
+        if (!IsDesktopClass(cls) && cls.Length > 0) {
+          return true;
+        }
+      }
+      next = GetWindow(next, GW_HWNDNEXT);
+    }
+    return false;
+  }
+
+  private static void EnforceBottom(IntPtr hwnd) {
+    SetWindowPos(hwnd, new IntPtr(1), 0, 0, 0, 0,
+      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+  }
+
+  private static void EnsureGuard() {
+    if (_hookThread == null) {
+      _hookThread = new Thread(() => {
+        _winEventProc = (hook, evt, evHwnd, idObj, idChild, thread, time) => {
+          long h = Interlocked.Read(ref _keepBottomHwnd);
+          if (h != 0) {
+            EnforceBottom(new IntPtr(h));
+          }
+        };
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _winEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+        SetWinEventHook(EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, _winEventProc, 0, 0, WINEVENT_OUTOFCONTEXT);
+        MSG msg;
+        while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) {}
+      });
+      _hookThread.IsBackground = true;
+      _hookThread.Start();
+    }
+    if (_guardThread == null) {
+      _guardThread = new Thread(() => {
+        while (true) {
+          Thread.Sleep(55);
+          long h = Interlocked.Read(ref _keepBottomHwnd);
+          if (h != 0) {
+            IntPtr hwnd = new IntPtr(h);
+            if (NeedsBottomPush(hwnd)) {
+              EnforceBottom(hwnd);
+            }
+          }
+        }
+      });
+      _guardThread.IsBackground = true;
+      _guardThread.Start();
+    }
+  }
 
   public static void DisableNativeFrame(long hwndVal) {
     IntPtr hwnd = new IntPtr(hwndVal);
@@ -250,12 +365,17 @@ public class DesktopEmbed {
     EnsureGuard();
     Interlocked.Exchange(ref _keepBottomHwnd, hwndVal);
     IntPtr hwnd = new IntPtr(hwndVal);
-    IntPtr progman = FindWindow("Progman", null);
-    if (progman != IntPtr.Zero && GetWindowLongPtr(hwnd, GWLP_HWNDPARENT) != progman) {
-      SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, progman);
+    IntPtr host = FindDesktopHost();
+    if (host != IntPtr.Zero && GetWindowLongPtr(hwnd, GWLP_HWNDPARENT) != host) {
+      SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, host);
+    }
+    long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+    long nextEx = (ex | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
+    if (ex != nextEx) {
+      SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(nextEx));
     }
     DisableNativeFrame(hwndVal);
-    SetWindowPos(hwnd, new IntPtr(1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    EnforceBottom(hwnd);
   }
 
   public static void DetachDesktop(long hwndVal) {
@@ -264,13 +384,17 @@ public class DesktopEmbed {
     if (GetWindowLongPtr(hwnd, GWLP_HWNDPARENT) != IntPtr.Zero) {
       SetWindowLongPtr(hwnd, GWLP_HWNDPARENT, IntPtr.Zero);
     }
+    long ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+    long nextEx = (ex & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW;
+    if (ex != nextEx) {
+      SetWindowLongPtr(hwnd, GWL_EXSTYLE, new IntPtr(nextEx));
+    }
     DisableNativeFrame(hwndVal);
-    SetWindowPos(hwnd, new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(hwnd, new IntPtr(-2), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
   }
 
   public static void PushBottom(long hwndVal) {
-    IntPtr hwnd = new IntPtr(hwndVal);
-    SetWindowPos(hwnd, new IntPtr(1), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    EnforceBottom(new IntPtr(hwndVal));
   }
 
   public static void Raise(long hwndVal) {
@@ -407,16 +531,30 @@ function createWindow() {
     // Restore the saved outer bounds once Chromium has initialized the frameless window.
     mainWindow.setBounds(initialBounds);
     applyResponsiveZoom();
-    if (process.argv.includes('--show') || temporarilyRaised) {
+    if (temporarilyRaised) {
       showMainWindow();
     } else if (windowState.layerMode === 'desktop') {
       sendWin32Cmd('ATTACH');
       mainWindow.showInactive();
+      scheduleBottomEnforce();
     } else {
       sendWin32Cmd('DETACH');
       mainWindow.show();
     }
   });
+
+  // Native Win32 message hooks: intercept Z-order / activation instantaneously in desktop mode
+  if (process.platform === 'win32' && typeof mainWindow.hookWindowMessage === 'function') {
+    const enforceOnDesktop = () => {
+      if (windowState.layerMode === 'desktop' && !temporarilyRaised) {
+        sendWindowToDesktopBottom();
+      }
+    };
+    // WM_ACTIVATE (0x0006), WM_SETFOCUS (0x0007), WM_WINDOWPOSCHANGED (0x0047)
+    mainWindow.hookWindowMessage(0x0006, enforceOnDesktop);
+    mainWindow.hookWindowMessage(0x0007, enforceOnDesktop);
+    mainWindow.hookWindowMessage(0x0047, enforceOnDesktop);
+  }
 
   const devUrl = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
   const distIndex = path.join(__dirname, '..', 'dist', 'index.html');
